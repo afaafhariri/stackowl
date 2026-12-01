@@ -14,6 +14,13 @@ import {
 } from './activity'
 import { RunCancelledError, runAgent, type AgentEvent } from './agent/loop'
 import { GITHUB_TOKEN } from './integrations/github'
+import {
+  SENTRY_CONFIG_KEY,
+  SENTRY_TOKEN,
+  readSentryConfig,
+  validateSentryConfig,
+  type SentryConfig
+} from './integrations/sentry'
 import type { JsonValue } from './json'
 import {
   GEMINI_API_KEY,
@@ -59,6 +66,7 @@ export type DoneReason = 'stop' | 'max_steps' | 'token_limit' | 'cancelled'
 export type { UsageToday } from './safety/usage'
 export type { Provider } from './llm/config'
 export type { ModelList, ModelOption } from './llm/models'
+export type { SentryConfig } from './integrations/sentry'
 
 /** How long a provider's model list is reused before asking again. */
 export const MODEL_LIST_TTL_MS = 10 * 60 * 1000
@@ -114,6 +122,10 @@ export interface Settings {
   modelSource: 'settings' | 'default'
   geminiApiKeySet: boolean
   githubTokenSet: boolean
+  sentryTokenSet: boolean
+  sentryOrg: string
+  sentryProject: string
+  sentryHost: string
   tools: ToolInfo[]
   /** Tokens used today and the daily limit. */
   usage: UsageToday
@@ -121,11 +133,12 @@ export interface Settings {
   piiMasking: boolean
 }
 
-export type SecretName = 'gemini_api_key' | 'github_token'
+export type SecretName = 'gemini_api_key' | 'github_token' | 'sentry_token'
 
 const SECRET_KEYS: Record<SecretName, string> = {
   gemini_api_key: GEMINI_API_KEY,
-  github_token: GITHUB_TOKEN
+  github_token: GITHUB_TOKEN,
+  sentry_token: SENTRY_TOKEN
 }
 
 const MODEL_CHOICE_KEY = 'model_choice'
@@ -140,12 +153,14 @@ function describeModel(config: LlmConfig): string {
 /** How each saved secret is named when it's hidden from the model. */
 const SECRET_LABELS: Record<SecretName, string> = {
   gemini_api_key: 'Gemini API key',
-  github_token: 'GitHub token'
+  github_token: 'GitHub token',
+  sentry_token: 'Sentry token'
 }
 
 const INVALID_SECRET: Record<SecretName, string> = {
   gemini_api_key: "That doesn't look like an API key",
-  github_token: "That doesn't look like a GitHub token"
+  github_token: "That doesn't look like a GitHub token",
+  sentry_token: "That doesn't look like a Sentry auth token"
 }
 
 /** Why a request was refused. Messages are fit to show the user and never contain secrets. */
@@ -353,22 +368,42 @@ export class AgentService {
     const { registry, secrets } = this.deps
     const always = await this.approvals.alwaysAllowed()
     const config = await this.modelConfig()
+    const sentry = await readSentryConfig(this.preferences)
     return {
       llmProvider: config.provider,
       llmModelId: config.provider === 'mock' ? null : (config.modelId ?? null),
       modelSource: config.source,
       geminiApiKeySet: Boolean(await secrets.get(GEMINI_API_KEY)),
       githubTokenSet: Boolean(await secrets.get(GITHUB_TOKEN)),
+      sentryTokenSet: Boolean(await secrets.get(SENTRY_TOKEN)),
+      sentryOrg: sentry.org,
+      sentryProject: sentry.project,
+      sentryHost: sentry.host,
       tools: registry.specs().map(({ name, description, effect, networkHosts }) => ({
         name,
         description,
         effect,
         alwaysAllowed: effect === 'write' && always.includes(name),
-        networkHosts: [...networkHosts]
+        networkHosts: name.startsWith('sentry_') ? [sentry.host] : [...networkHosts]
       })),
       usage: await this.usage.today(),
       piiMasking: await this.piiMasking()
     }
+  }
+
+  /** Saves non-secret Sentry settings (`org`, `project`, `host`) after strict validation. */
+  async setSentryConfig(config: SentryConfig): Promise<void> {
+    const parsed = validateSentryConfig(config)
+    if (!parsed.ok) throw new ServiceError('invalid_input', parsed.message)
+    const { org, project, host } = parsed.value
+    await this.preferences.set(SENTRY_CONFIG_KEY, { org, project, host })
+    this.deps.logger.info('sentry config changed', {
+      host,
+      hasOrg: Boolean(org),
+      hasProject: Boolean(project)
+    })
+    const target = org ? (project ? `${org}/${project}` : org) : 'no org set'
+    this.record('neutral', 'Updated Sentry settings', `${target} (${host})`)
   }
 
   /** PII masking (emails and IP addresses) defaults to on; secret redaction is always on. */
@@ -545,6 +580,7 @@ export class AgentService {
         runtime: {
           confirmation,
           secrets,
+          preferences: this.preferences,
           clock,
           logger,
           approvals: this.approvals,

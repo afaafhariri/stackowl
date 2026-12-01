@@ -1,6 +1,15 @@
 import { z } from 'zod'
 import type { JsonValue } from '../json'
-import type { ApprovalScope, Clock, Confirmation, Decision, Logger, SecretStore } from '../ports'
+import {
+  MemoryPreferenceStore,
+  type ApprovalScope,
+  type Clock,
+  type Confirmation,
+  type Decision,
+  type Logger,
+  type PreferenceStore,
+  type SecretStore
+} from '../ports'
 import { TaskSafety, type ApprovalPolicy } from './approvals'
 import type { AgentTool, ToolContext, ToolResult, ToolSpec } from './types'
 
@@ -50,6 +59,8 @@ export class ToolCancelledError extends Error {
 export interface ToolRuntime {
   confirmation: Confirmation
   secrets: SecretStore
+  /** Non-secret settings tools may read (e.g. Sentry org/project/host). */
+  preferences?: PreferenceStore
   clock: Clock
   logger: Logger
   maxResultChars?: number
@@ -129,6 +140,7 @@ export class ToolRegistry {
       toolCallId,
       signal,
       secrets: runtime.secrets,
+      preferences: runtime.preferences ?? new MemoryPreferenceStore(),
       clock: runtime.clock,
       logger: runtime.logger
     }

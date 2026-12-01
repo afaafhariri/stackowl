@@ -7,6 +7,7 @@ import type {
   RunEvent,
   RunEventParams,
   SecretName,
+  SentryConfig,
   Decision,
   ModelList,
   Provider,
@@ -33,6 +34,10 @@ export class FakeAgent implements AgentApi {
   usage: { tokensToday: number; limit: number | null } = { tokensToday: 1234, limit: 1_000_000 }
   /** Whether PII masking is enabled. */
   piiMasking = true
+  /** Saved Sentry org/project/host. */
+  sentry: SentryConfig = { org: '', project: '', host: 'sentry.io' }
+  /** Next setSentryConfig fails with this message, if set. */
+  rejectSentryConfig: string | null = null
   private listeners = new Set<(params: RunEventParams) => void>()
   private activityListeners = new Set<(entry: ActivityEntry) => void>()
   /** The saved log, oldest first, as main would return it. */
@@ -54,6 +59,10 @@ export class FakeAgent implements AgentApi {
       modelSource: this.model.source,
       geminiApiKeySet: this.secrets.has('gemini_api_key'),
       githubTokenSet: this.secrets.has('github_token'),
+      sentryTokenSet: this.secrets.has('sentry_token'),
+      sentryOrg: this.sentry.org,
+      sentryProject: this.sentry.project,
+      sentryHost: this.sentry.host,
       usage: { ...this.usage },
       piiMasking: this.piiMasking,
       tools: [
@@ -133,6 +142,20 @@ export class FakeAgent implements AgentApi {
   setPiiMasking(enabled: boolean): Promise<Result<null>> {
     this.calls.push(['setPiiMasking', enabled])
     this.piiMasking = enabled
+    return ok(null)
+  }
+  setSentryConfig(config: SentryConfig): Promise<Result<null>> {
+    this.calls.push(['setSentryConfig', config])
+    if (this.rejectSentryConfig) {
+      const message = this.rejectSentryConfig
+      this.rejectSentryConfig = null
+      return Promise.resolve({ ok: false, error: { code: 'invalid_input', message } })
+    }
+    this.sentry = {
+      org: config.org.trim(),
+      project: config.project.trim(),
+      host: config.host.trim().toLowerCase() || 'sentry.io'
+    }
     return ok(null)
   }
   revokeAlways(toolName: string): Promise<Result<null>> {

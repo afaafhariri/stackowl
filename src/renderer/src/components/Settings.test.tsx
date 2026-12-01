@@ -125,6 +125,58 @@ describe('privacy & redaction', () => {
   })
 })
 
+describe('sentry settings', () => {
+  it('saves Sentry token and org/project/host and shows connection status', async () => {
+    const agent = new FakeAgent()
+    await openSettings(agent)
+
+    const sentry = within(await screen.findByRole('region', { name: 'Sentry' }))
+    expect(sentry.getByText('Not connected')).toBeTruthy()
+
+    // Save org/project/host first -> prompts for token.
+    fireEvent.change(sentry.getByLabelText('Sentry organization'), { target: { value: 'acme' } })
+    fireEvent.change(sentry.getByLabelText('Sentry project'), {
+      target: { value: 'checkout-api' }
+    })
+    fireEvent.change(sentry.getByLabelText('Sentry host'), { target: { value: 'us.sentry.io' } })
+    fireEvent.click(sentry.getByRole('button', { name: 'Save Sentry settings' }))
+
+    expect(await sentry.findByText('Sentry settings saved.')).toBeTruthy()
+    expect(agent.calls).toContainEqual([
+      'setSentryConfig',
+      { org: 'acme', project: 'checkout-api', host: 'us.sentry.io' }
+    ])
+    expect(sentry.getByText('Needs token')).toBeTruthy()
+    expect(sentry.getByText('acme/checkout-api on us.sentry.io')).toBeTruthy()
+
+    // Save Sentry auth token -> status transitions to Connected and never echoes token.
+    const tokenInput = screen.getByLabelText('Sentry auth token') as HTMLInputElement
+    expect(tokenInput.type).toBe('password')
+    fireEvent.change(tokenInput, { target: { value: 'sntryu_secret_token_123' } })
+    fireEvent.click(within(tokenInput.closest('form')!).getByRole('button', { name: 'Save' }))
+
+    expect(await sentry.findByText('Connected')).toBeTruthy()
+    expect(agent.calls).toContainEqual(['setSecret', 'sentry_token', 'sntryu_secret_token_123'])
+    expect(document.body.textContent).not.toContain('sntryu_secret_token_123')
+  })
+
+  it('shows validation errors returned when saving an invalid Sentry host', async () => {
+    const agent = new FakeAgent()
+    agent.rejectSentryConfig = 'Enter a valid Sentry hostname without https:// or a path.'
+    await openSettings(agent)
+
+    const sentry = within(await screen.findByRole('region', { name: 'Sentry' }))
+    fireEvent.change(sentry.getByLabelText('Sentry host'), {
+      target: { value: 'https://sentry.io' }
+    })
+    fireEvent.click(sentry.getByRole('button', { name: 'Save Sentry settings' }))
+
+    expect(
+      await sentry.findByText('Enter a valid Sentry hostname without https:// or a path.')
+    ).toBeTruthy()
+  })
+})
+
 describe('daily token limit', () => {
   it("shows today's usage and changes or removes the limit", async () => {
     const agent = new FakeAgent()

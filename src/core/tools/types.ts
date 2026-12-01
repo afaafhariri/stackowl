@@ -1,6 +1,6 @@
 import type { z } from 'zod'
 import type { JsonValue } from '../json'
-import type { Clock, Logger, SecretStore } from '../ports'
+import type { Clock, Logger, PreferenceStore, SecretStore } from '../ports'
 
 /** Structured, JSON-serialisable tool output. Never a pre-formatted string for the user. */
 export type ToolResult = JsonValue
@@ -12,6 +12,7 @@ export interface ToolContext {
   toolCallId: string
   signal?: AbortSignal
   secrets: SecretStore
+  preferences: PreferenceStore
   clock: Clock
   logger: Logger
 }

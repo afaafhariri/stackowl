@@ -7,7 +7,7 @@ import { ServiceError, type AgentService } from '../core/service'
 import { Channels, type AgentInfo, type Result } from '../shared/ipc-contract'
 
 const Id = z.string().min(1).max(128)
-const SecretName = z.enum(['gemini_api_key', 'github_token'])
+const SecretName = z.enum(['gemini_api_key', 'github_token', 'sentry_token'])
 const ToolName = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/)
 const Decision = z.discriminatedUnion('approved', [
   z
@@ -38,7 +38,14 @@ const schemas = {
   [Channels.setTokenLimit]: z
     .object({ limit: z.number().int().positive().max(1_000_000_000).nullable() })
     .strict(),
-  [Channels.setPiiMasking]: z.object({ enabled: z.boolean() }).strict()
+  [Channels.setPiiMasking]: z.object({ enabled: z.boolean() }).strict(),
+  [Channels.setSentryConfig]: z
+    .object({
+      org: z.string().max(128),
+      project: z.string().max(128),
+      host: z.string().max(255)
+    })
+    .strict()
 } as const
 
 export type Handler = (payload: unknown) => Promise<Result<unknown>>
@@ -100,6 +107,9 @@ export function createHandlers(
     ),
     [Channels.setPiiMasking]: handle(schemas[Channels.setPiiMasking], ({ enabled }, s) =>
       s.setPiiMasking(enabled)
+    ),
+    [Channels.setSentryConfig]: handle(schemas[Channels.setSentryConfig], (config, s) =>
+      s.setSentryConfig(config)
     )
   }
 }

@@ -51,6 +51,9 @@ describe('IPC handlers', () => {
       [Channels.setTokenLimit, { limit: 1.5 }],
       [Channels.setPiiMasking, { enabled: 'yes' }],
       [Channels.setPiiMasking, {}],
+      [Channels.setSentryConfig, { org: 'acme' }],
+      [Channels.setSentryConfig, { org: 'acme', project: 'web', host: 'sentry.io', extra: true }],
+      [Channels.setSentryConfig, { org: 123, project: 'web', host: 'sentry.io' }],
       [Channels.settings, { unexpected: 1 }],
       [Channels.cancelRun, 'r']
     ] as const
@@ -89,10 +92,27 @@ describe('IPC handlers', () => {
   it('report settings without secret values', async () => {
     const { handlers } = setup()
     await handlers[Channels.setSecret]({ name: 'gemini_api_key', value: 'super-secret' })
+    await handlers[Channels.setSecret]({ name: 'sentry_token', value: 'sentry-secret-val' })
+    await handlers[Channels.setSentryConfig]({
+      org: 'acme',
+      project: 'checkout',
+      host: 'us.sentry.io'
+    })
     await handlers[Channels.setPiiMasking]({ enabled: false })
     const result = await handlers[Channels.settings](undefined)
-    expect(result).toMatchObject({ ok: true, value: { geminiApiKeySet: true, piiMasking: false } })
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        geminiApiKeySet: true,
+        sentryTokenSet: true,
+        sentryOrg: 'acme',
+        sentryProject: 'checkout',
+        sentryHost: 'us.sentry.io',
+        piiMasking: false
+      }
+    })
     expect(JSON.stringify(result)).not.toContain('super-secret')
+    expect(JSON.stringify(result)).not.toContain('sentry-secret-val')
   })
 
   it('explain why when the agent could not start', async () => {

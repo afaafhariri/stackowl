@@ -25,6 +25,12 @@ const SECRETS: Array<{
     label: 'GitHub token',
     help: 'A fine-grained token with read-only Pull requests and Issues. Only sent to GitHub.',
     isSet: (s) => s.githubTokenSet
+  },
+  {
+    name: 'sentry_token',
+    label: 'Sentry auth token',
+    help: 'A Sentry auth token with event:read, project:read (and event:write for updates). Only sent to your Sentry host.',
+    isSet: (s) => s.sentryTokenSet
   }
 ]
 
@@ -66,6 +72,9 @@ export function Settings({
                   state={state}
                 />
               ))}
+            </Section>
+            <Section title="Sentry">
+              <SentrySection state={state} settings={settings} />
             </Section>
             <Section title="Privacy & redaction">
               <RedactionSection state={state} piiMasking={settings.piiMasking} />
@@ -232,6 +241,179 @@ function SecretField({
         </p>
       )}
     </div>
+  )
+}
+
+/** Sentry organization, project, and HTTPS host configuration + connection status. */
+function SentrySection({
+  state,
+  settings
+}: {
+  state: SettingsState
+  settings: SettingsData
+}): React.JSX.Element {
+  const [message, setMessage] = useState<Message>(null)
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border border-line bg-panel p-4">
+      <SentryForm
+        key={`${settings.sentryOrg}:${settings.sentryProject}:${settings.sentryHost}`}
+        state={state}
+        settings={settings}
+        onMessage={setMessage}
+      />
+      {message && (
+        <p role="status" className={`text-xs ${message.error ? 'text-danger' : 'text-ok'}`}>
+          {message.text}
+        </p>
+      )}
+    </div>
+  )
+}
+
+function SentryForm({
+  state,
+  settings,
+  onMessage
+}: {
+  state: SettingsState
+  settings: SettingsData
+  onMessage: (message: Message) => void
+}): React.JSX.Element {
+  const orgId = useId()
+  const projectId = useId()
+  const hostId = useId()
+  const [org, setOrg] = useState(settings.sentryOrg)
+  const [project, setProject] = useState(settings.sentryProject)
+  const [host, setHost] = useState(settings.sentryHost)
+  const [busy, setBusy] = useState(false)
+
+  const connected = settings.sentryTokenSet && Boolean(settings.sentryOrg)
+  const statusLabel = connected
+    ? 'Connected'
+    : settings.sentryTokenSet
+      ? 'Needs organization'
+      : settings.sentryOrg
+        ? 'Needs token'
+        : 'Not connected'
+
+  const targetSummary = settings.sentryOrg
+    ? settings.sentryProject
+      ? `${settings.sentryOrg}/${settings.sentryProject} on ${settings.sentryHost}`
+      : `${settings.sentryOrg} (all projects) on ${settings.sentryHost}`
+    : `Default host: ${settings.sentryHost}`
+
+  const normalizedHost = host.trim().toLowerCase() || 'sentry.io'
+  const unchanged =
+    org.trim() === settings.sentryOrg &&
+    project.trim() === settings.sentryProject &&
+    normalizedHost === settings.sentryHost
+
+  const save = async (): Promise<void> => {
+    setBusy(true)
+    const error = await state.setSentryConfig({ org, project, host })
+    setBusy(false)
+    onMessage(
+      error ? { error: true, text: error } : { error: false, text: 'Sentry settings saved.' }
+    )
+  }
+
+  return (
+    <>
+      <div className="flex items-center gap-2 text-sm">
+        <span className="text-muted">Target:</span>
+        <span className="font-mono text-xs">{targetSummary}</span>
+        <span
+          className={`ml-auto flex items-center gap-1 text-xs ${
+            connected
+              ? 'text-ok'
+              : settings.sentryTokenSet || settings.sentryOrg
+                ? 'text-warn'
+                : 'text-muted'
+          }`}
+        >
+          {connected && <Check className="size-3.5" aria-hidden />}
+          {statusLabel}
+        </span>
+      </div>
+      <p className="text-xs text-muted">
+        Configure your Sentry organization slug, optional default project, and HTTPS hostname (leave
+        blank for <span className="font-mono">sentry.io</span>).
+      </p>
+      <form
+        className="flex flex-col gap-3"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (!busy && !unchanged) void save()
+        }}
+      >
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="flex flex-col gap-1">
+            <label htmlFor={orgId} className="text-xs text-muted">
+              Sentry organization
+            </label>
+            <input
+              id={orgId}
+              value={org}
+              disabled={busy}
+              spellCheck={false}
+              autoComplete="off"
+              placeholder="e.g. acme"
+              onChange={(e) => {
+                setOrg(e.target.value)
+                onMessage(null)
+              }}
+              className="rounded-lg border border-line bg-card px-3 py-1.5 font-mono text-sm outline-none placeholder:font-sans placeholder:text-muted focus:border-accent/60"
+            />
+          </div>
+          <div className="flex flex-col gap-1">
+            <label htmlFor={projectId} className="text-xs text-muted">
+              Sentry project
+            </label>
+            <input
+              id={projectId}
+              value={project}
+              disabled={busy}
+              spellCheck={false}
+              autoComplete="off"
+              placeholder="Optional (all projects)"
+              onChange={(e) => {
+                setProject(e.target.value)
+                onMessage(null)
+              }}
+              className="rounded-lg border border-line bg-card px-3 py-1.5 font-mono text-sm outline-none placeholder:font-sans placeholder:text-muted focus:border-accent/60"
+            />
+          </div>
+          <div className="flex flex-col gap-1">
+            <label htmlFor={hostId} className="text-xs text-muted">
+              Sentry host
+            </label>
+            <input
+              id={hostId}
+              value={host}
+              disabled={busy}
+              spellCheck={false}
+              autoComplete="off"
+              placeholder="sentry.io"
+              onChange={(e) => {
+                setHost(e.target.value)
+                onMessage(null)
+              }}
+              className="rounded-lg border border-line bg-card px-3 py-1.5 font-mono text-sm outline-none placeholder:font-sans placeholder:text-muted focus:border-accent/60"
+            />
+          </div>
+        </div>
+        <div className="flex items-center justify-between gap-2">
+          {!settings.sentryTokenSet && settings.sentryOrg ? (
+            <p className="text-xs text-warn">Save your Sentry auth token under Keys above.</p>
+          ) : (
+            <span />
+          )}
+          <button type="submit" className="btn-primary" disabled={busy || unchanged}>
+            Save Sentry settings
+          </button>
+        </div>
+      </form>
+    </>
   )
 }
 

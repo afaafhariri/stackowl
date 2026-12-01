@@ -1,12 +1,24 @@
 import type { ToolRegistry } from '../tools'
 import { GitHubApi, githubTools } from './github'
+import { SentryApi, sentryTools } from './sentry'
 
 export { GITHUB_TOKEN, GitHubApi } from './github'
+export {
+  DEFAULT_SENTRY_HOST,
+  SENTRY_CONFIG_KEY,
+  SENTRY_DEFAULT_HOSTS,
+  SENTRY_TOKEN,
+  SentryApi,
+  readSentryConfig,
+  validateSentryConfig,
+  type SentryConfig
+} from './sentry'
 
-/** Registers every tool. Pass `github` to point the GitHub tools at a fake server in tests. */
+/** Registers every tool. Pass `github` or `sentry` to point tools at fake servers in tests. */
 export function registerTools(
   registry: ToolRegistry,
-  github: GitHubApi = new GitHubApi()
+  github: GitHubApi = new GitHubApi(),
+  sentry: SentryApi = new SentryApi()
 ): ToolRegistry {
-  return registry.register(...githubTools(github))
+  return registry.register(...githubTools(github), ...sentryTools(sentry))
 }
