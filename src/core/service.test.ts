@@ -435,7 +435,65 @@ describe('AgentService', () => {
     expect(settings.tools).toContainEqual(
       expect.objectContaining({ name: 'github_list_issues', effect: 'read' })
     )
+    expect(settings.tools).toContainEqual(
+      expect.objectContaining({
+        name: 'sentry_list_issues',
+        effect: 'read',
+        networkHosts: ['sentry.io']
+      })
+    )
+    expect(settings.tools).toContainEqual(
+      expect.objectContaining({
+        name: 'sentry_get_issue_details',
+        effect: 'read',
+        networkHosts: ['sentry.io']
+      })
+    )
+    expect(settings.tools).toContainEqual(
+      expect.objectContaining({
+        name: 'sentry_update_issue',
+        effect: 'write',
+        networkHosts: ['sentry.io']
+      })
+    )
+    expect(settings.sentryTokenSet).toBe(false)
+    expect(settings.sentryHost).toBe('sentry.io')
     expect(JSON.stringify(settings)).not.toContain('super-secret')
+  })
+
+  it('saves and validates Sentry token and config, updating reported tool hosts and redacting the token', async () => {
+    const model = MockModel.echo({ delayMs: 0 })
+    const h = new Harness(model, stubRegistry())
+
+    await expect(h.service.setSecret('sentry_token', 'has space')).rejects.toThrow(
+      "That doesn't look like a Sentry auth token"
+    )
+    await expect(
+      h.service.setSentryConfig({ org: 'acme', project: 'web', host: 'https://sentry.io' })
+    ).rejects.toThrow(/valid Sentry hostname/)
+    await expect(
+      h.service.setSentryConfig({ org: '../bad', project: 'web', host: 'sentry.io' })
+    ).rejects.toThrow(/organization slug/)
+
+    await h.service.setSecret('sentry_token', 'custom-sentry-secret-9999')
+    await h.service.setSentryConfig({ org: 'acme', project: 'checkout-api', host: 'US.Sentry.IO' })
+
+    const settings = await h.service.settings()
+    expect(settings).toMatchObject({
+      sentryTokenSet: true,
+      sentryOrg: 'acme',
+      sentryProject: 'checkout-api',
+      sentryHost: 'us.sentry.io'
+    })
+    expect(settings.tools.find((t) => t.name === 'sentry_list_issues')?.networkHosts).toEqual([
+      'us.sentry.io'
+    ])
+
+    // Saved Sentry token is hidden by the Redactor before reaching the model.
+    const events = await h.done(h.service.startRun('s', 'token is custom-sentry-secret-9999'))
+    expect(events).toContainEqual({ type: 'redacted', source: 'message', hidden: ['Sentry token'] })
+    expect(JSON.stringify(model.requests)).not.toContain('custom-sentry-secret-9999')
+    expect(JSON.stringify(model.requests)).toContain('[hidden: Sentry token]')
   })
 
   it('toggles PII masking while keeping secret redaction always on', async () => {

@@ -1,6 +1,6 @@
 /** Test doubles for the ports. Used by core and main-process tests only. */
 import type { Confirmation, ConfirmationRequest, Decision } from './ports'
-import { MemorySecretStore, silentLogger } from './ports'
+import { MemoryPreferenceStore, MemorySecretStore, silentLogger } from './ports'
 import { DEFAULT_MAX_RESULT_CHARS, type ToolRuntime } from './tools'
 
 /** Answers every request with a fixed decision and records what was asked. */
@@ -48,6 +48,7 @@ export function runtime(
   return {
     confirmation,
     secrets: new MemorySecretStore(),
+    preferences: new MemoryPreferenceStore(),
     clock: fixedClock,
     logger: silentLogger,
     maxResultChars

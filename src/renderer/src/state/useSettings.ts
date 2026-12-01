@@ -4,6 +4,7 @@ import type {
   ModelList,
   Provider,
   SecretName,
+  SentryConfig,
   Settings
 } from '../../../shared/ipc-contract'
 
@@ -22,6 +23,8 @@ export interface SettingsState {
   setTokenLimit(limit: number | null): Promise<string | null>
   /** Turns PII masking (emails and IP addresses) on or off. */
   setPiiMasking(enabled: boolean): Promise<string | null>
+  /** Saves Sentry organization, project, and HTTPS hostname. */
+  setSentryConfig(config: SentryConfig): Promise<string | null>
   /** Switches provider and model for the next message. */
   setModel(provider: Provider, modelId: string | null): Promise<string | null>
   /** The models a provider offers to the saved key. */
@@ -94,6 +97,15 @@ export function useSettings(agent: AgentApi): SettingsState {
     [agent, refresh]
   )
 
+  const setSentryConfig = useCallback(
+    async (config: SentryConfig): Promise<string | null> => {
+      const result = await agent.setSentryConfig(config)
+      await refresh()
+      return result.ok ? null : result.error.message
+    },
+    [agent, refresh]
+  )
+
   const setModel = useCallback(
     async (provider: Provider, modelId: string | null): Promise<string | null> => {
       const result = await agent.setModel(provider, modelId)
@@ -120,6 +132,7 @@ export function useSettings(agent: AgentApi): SettingsState {
     refresh,
     setTokenLimit,
     setPiiMasking,
+    setSentryConfig,
     setModel,
     listModels
   }
