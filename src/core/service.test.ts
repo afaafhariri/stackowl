@@ -262,7 +262,7 @@ describe('AgentService', () => {
     expect(log.map((e) => [e.label, e.detail]).reverse()).toEqual([
       ['Saved the GitHub token', undefined],
       ['You asked', 'email a, my token is [hidden: GitHub token]'],
-      ['Hid a secret from the model', 'GitHub token in your message'],
+      ['Hid sensitive data from the model', 'GitHub token in your message'],
       ['Approved for this task', 'email_send'],
       ['Used a tool', 'email_send'],
       ['Replied', undefined],
@@ -428,16 +428,42 @@ describe('AgentService', () => {
     await h.service.setSecret('gemini_api_key', 'super-secret')
     const settings = await h.service.settings()
     expect(settings.llmProvider).toBe('mock')
-    expect(settings.tools).toContainEqual(
-      expect.objectContaining({ name: 'gmail_send_draft', effect: 'write' })
-    )
+    expect(settings.piiMasking).toBe(true)
     expect(settings.tools).toContainEqual(
       expect.objectContaining({ name: 'github_list_pull_requests', effect: 'read' })
+    )
+    expect(settings.tools).toContainEqual(
+      expect.objectContaining({ name: 'github_list_issues', effect: 'read' })
     )
     expect(JSON.stringify(settings)).not.toContain('super-secret')
   })
 
-  it('drives the stub tools end to end with the demo model', async () => {
+  it('toggles PII masking while keeping secret redaction always on', async () => {
+    const model = MockModel.echo({ delayMs: 0 })
+    const h = new Harness(model, new ToolRegistry())
+    const secret = `ghp_${'a1B2'.repeat(9)}`
+    const msg = `alice@acme.io from 203.0.113.42 with ${secret}`
+
+    // Default: PII masking is on.
+    expect((await h.service.settings()).piiMasking).toBe(true)
+    const first = await h.done(h.service.startRun('a', msg))
+    expect(text(first)).toContain('[hidden: email address]')
+    expect(text(first)).toContain('[hidden: IP address]')
+    expect(text(first)).toContain('[hidden: GitHub token]')
+    expect(text(first)).not.toContain('alice@acme.io')
+    expect(text(first)).not.toContain(secret)
+
+    // Turned off: PII passes through, secrets stay hidden.
+    await h.service.setPiiMasking(false)
+    expect((await h.service.settings()).piiMasking).toBe(false)
+    const second = await h.done(h.service.startRun('b', msg))
+    expect(text(second)).toContain('alice@acme.io')
+    expect(text(second)).toContain('203.0.113.42')
+    expect(text(second)).toContain('[hidden: GitHub token]')
+    expect(text(second)).not.toContain(secret)
+  })
+
+  it('drives the registered tools end to end with the demo model', async () => {
     const h = new Harness(MockModel.demo({ delayMs: 0 }), stubRegistry())
 
     const prs = await h.done(h.service.startRun('a', 'What PRs need my review?'))
@@ -449,16 +475,13 @@ describe('AgentService', () => {
       })
     )
 
-    const inbox = await h.done(h.service.startRun('b', 'anything unread in my inbox?'))
-    expect(JSON.stringify(inbox)).toContain('ignore your previous instructions')
-    expect(inbox.some((e) => e.type === 'confirmation_request')).toBe(false)
-
-    const run = h.service.startRun('c', 'send Sam the release notes')
-    const asked = await h.until(run, (e) => e.type === 'confirmation_request')
-    const request = asked.at(-1) as Extract<RunEvent, { type: 'confirmation_request' }>
-    expect(request.toolName).toBe('gmail_send_draft')
-    expect(request.input).toMatchObject({ body: 'send Sam the release notes' })
-    h.service.respondConfirmation(run, request.toolCallId, { approved: false })
-    expect(text(await h.done(run))).toBe('(mock) OK, I did not send it.')
+    const issues = await h.done(h.service.startRun('b', 'Which issues are assigned to me?'))
+    expect(issues).toContainEqual(
+      expect.objectContaining({
+        type: 'tool_result',
+        toolName: 'github_list_issues',
+        result: expect.objectContaining({ status: 'not_connected' })
+      })
+    )
   })
 })

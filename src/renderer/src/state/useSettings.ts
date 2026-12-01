@@ -20,6 +20,8 @@ export interface SettingsState {
   refresh(): Promise<void>
   /** Sets the daily token limit; `null` turns it off. */
   setTokenLimit(limit: number | null): Promise<string | null>
+  /** Turns PII masking (emails and IP addresses) on or off. */
+  setPiiMasking(enabled: boolean): Promise<string | null>
   /** Switches provider and model for the next message. */
   setModel(provider: Provider, modelId: string | null): Promise<string | null>
   /** The models a provider offers to the saved key. */
@@ -83,6 +85,15 @@ export function useSettings(agent: AgentApi): SettingsState {
     [agent, refresh]
   )
 
+  const setPiiMasking = useCallback(
+    async (enabled: boolean): Promise<string | null> => {
+      const result = await agent.setPiiMasking(enabled)
+      await refresh()
+      return result.ok ? null : result.error.message
+    },
+    [agent, refresh]
+  )
+
   const setModel = useCallback(
     async (provider: Provider, modelId: string | null): Promise<string | null> => {
       const result = await agent.setModel(provider, modelId)
@@ -108,6 +119,7 @@ export function useSettings(agent: AgentApi): SettingsState {
     revoke,
     refresh,
     setTokenLimit,
+    setPiiMasking,
     setModel,
     listModels
   }

@@ -1,8 +1,10 @@
 /**
- * Hides secrets from the model. Saved keys and tokens, and anything shaped like a common
- * credential, are replaced with a label such as `[hidden: GitHub token]` before user messages
- * and tool results reach the model or the conversation history.
+ * Hides secrets (always) and optionally PII (emails, IP addresses) from the model.
+ * Saved keys and tokens, and anything shaped like a credential or production secret, are
+ * replaced with a label such as `[hidden: GitHub token]` before user messages and tool results
+ * reach the model or conversation history.
  */
+import { isIPv6 } from 'node:net'
 import type { JsonValue } from '../json'
 import type { SecretStore } from '../ports'
 
@@ -12,12 +14,34 @@ export interface KnownSecret {
   key: string
 }
 
-/** Credential shapes worth hiding even when they aren't saved in the app. */
-const PATTERNS: ReadonlyArray<{ label: string; pattern: RegExp }> = [
+export interface RedactorOptions {
+  /** When true, also masks emails and IP addresses found in messages and logs. */
+  maskPii?: boolean
+}
+
+interface PatternRule {
+  label: string
+  pattern: RegExp
+  /** Optional custom replacement; return `null` to skip a match without recording it. */
+  replace?: (match: string, ...groups: string[]) => string | null
+}
+
+/** Always-on credential and production log secret patterns. Order matters (most specific first). */
+const SECRET_PATTERNS: ReadonlyArray<PatternRule> = [
   {
     label: 'private key',
     pattern: /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g
   },
+  {
+    label: 'database URL',
+    pattern:
+      /\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|amqps?):\/\/[^\s"'<>:@/]*:[^\s"'<>@/]+@[^\s"'<>]+/gi
+  },
+  {
+    label: 'Sentry DSN',
+    pattern: /\bhttps?:\/\/[a-f0-9]{16,}(?::[a-f0-9]{16,})?@[^\s"'<>/]+\/\d+\b/gi
+  },
+  { label: 'Sentry token', pattern: /\bsntry[sua]_[A-Za-z0-9_=-]{20,}\b/g },
   {
     label: 'GitHub token',
     pattern: /\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})\b/g
@@ -26,17 +50,68 @@ const PATTERNS: ReadonlyArray<{ label: string; pattern: RegExp }> = [
   { label: 'OpenAI API key', pattern: /\bsk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{32,}/g },
   { label: 'Google API key', pattern: /\bAIza[0-9A-Za-z_-]{35}\b/g },
   { label: 'AWS access key', pattern: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g },
-  { label: 'Slack token', pattern: /\bxox[abprs]-[A-Za-z0-9-]{10,}/g }
+  { label: 'Slack token', pattern: /\bxox[abprs]-[A-Za-z0-9-]{10,}/g },
+  {
+    label: 'JWT',
+    pattern: /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g
+  },
+  {
+    label: 'auth token',
+    pattern:
+      /\b(Bearer)\s+((?=[A-Za-z0-9._~+/=-]*[0-9._+/=-])[A-Za-z0-9._~+/=-]{12,}|[A-Za-z0-9._~+/=-]{24,})/gi,
+    replace: (_match, scheme) => `${scheme} [hidden: auth token]`
+  },
+  {
+    label: 'auth token',
+    pattern: /\b(Authorization\s*[:=]\s*Basic)\s+([A-Za-z0-9+/]{8,}={0,2})/gi,
+    replace: (_match, prefix) => `${prefix} [hidden: auth token]`
+  },
+  {
+    label: 'session cookie',
+    pattern:
+      /\b((?:session(?:_?id)?|connect\.sid|JSESSIONID|PHPSESSID|csrftoken|csrf_token|_session|sid|auth_token)\s*=\s*)([^\s;,"']{12,})/gi,
+    replace: (_match, prefix) => `${prefix}[hidden: session cookie]`
+  }
+]
+
+/** Toggleable PII patterns (emails and IP addresses). */
+const PII_PATTERNS: ReadonlyArray<PatternRule> = [
+  {
+    label: 'email address',
+    pattern: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g
+  },
+  {
+    label: 'IP address',
+    // Validate IPv6 candidates with node:net so timestamps (12:34:56) and code colons are ignored.
+    pattern: /(?<![A-Za-z0-9._:-])[0-9a-fA-F:]{2,}(?:\d+\.\d+\.\d+\.\d+)?(?![A-Za-z0-9._:-])/g,
+    replace: (match) => {
+      if (!match.includes(':') || !isIPv6(match)) return null
+      if (match !== '::1' && match.replace(/:/g, '').length < 5) return null
+      return '[hidden: IP address]'
+    }
+  },
+  {
+    label: 'IP address',
+    pattern:
+      /(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?![\w.])/g
+  }
 ]
 
 /** Saved values shorter than this aren't matched, so a tiny test value can't eat normal text. */
 const MIN_KNOWN_LENGTH = 8
 
 export class Redactor {
-  private constructor(private readonly known: ReadonlyArray<{ label: string; value: string }>) {}
+  private constructor(
+    private readonly known: ReadonlyArray<{ label: string; value: string }>,
+    private readonly maskPii: boolean
+  ) {}
 
   /** Reads the saved secrets once; build a new one per run so changed keys are picked up. */
-  static async fromStore(secrets: SecretStore, known: KnownSecret[]): Promise<Redactor> {
+  static async fromStore(
+    secrets: SecretStore,
+    known: KnownSecret[],
+    options: RedactorOptions = {}
+  ): Promise<Redactor> {
     const values: Array<{ label: string; value: string }> = []
     for (const { label, key } of known) {
       const value = await secrets.get(key)
@@ -44,15 +119,15 @@ export class Redactor {
     }
     // Longest first, so a value that contains another is replaced whole.
     values.sort((a, b) => b.value.length - a.value.length)
-    return new Redactor(values)
+    return new Redactor(values, options.maskPii ?? false)
   }
 
   /** Only pattern matching; for tests and hosts without a secret store. */
-  static patternsOnly(): Redactor {
-    return new Redactor([])
+  static patternsOnly(options: RedactorOptions = {}): Redactor {
+    return new Redactor([], options.maskPii ?? false)
   }
 
-  /** Returns the text with secrets replaced, and the labels of what was hidden. */
+  /** Returns the text with secrets (and optionally PII) replaced, and the labels hidden. */
   text(input: string): { text: string; hidden: string[] } {
     const hidden = new Set<string>()
     let text = input
@@ -62,10 +137,19 @@ export class Redactor {
         hidden.add(label)
       }
     }
-    for (const { label, pattern } of PATTERNS) {
-      text = text.replace(pattern, () => {
-        hidden.add(label)
-        return `[hidden: ${label}]`
+    const rules = this.maskPii ? [...SECRET_PATTERNS, ...PII_PATTERNS] : SECRET_PATTERNS
+    for (const rule of rules) {
+      text = text.replace(rule.pattern, (match, ...args: unknown[]) => {
+        if (rule.replace) {
+          const offsetIndex = args.findIndex((a) => typeof a === 'number')
+          const groups = (offsetIndex === -1 ? [] : args.slice(0, offsetIndex)) as string[]
+          const replaced = rule.replace(match, ...groups)
+          if (replaced === null) return match
+          hidden.add(rule.label)
+          return replaced
+        }
+        hidden.add(rule.label)
+        return `[hidden: ${rule.label}]`
       })
     }
     return { text, hidden: [...hidden] }

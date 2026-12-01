@@ -1,6 +1,5 @@
 import type { ToolRegistry } from '../tools'
 import { GitHubApi, githubTools } from './github'
-import { gmailStubTools } from './gmail-stub'
 
 export { GITHUB_TOKEN, GitHubApi } from './github'
 
@@ -9,5 +8,5 @@ export function registerTools(
   registry: ToolRegistry,
   github: GitHubApi = new GitHubApi()
 ): ToolRegistry {
-  return registry.register(...githubTools(github), ...gmailStubTools())
+  return registry.register(...githubTools(github))
 }

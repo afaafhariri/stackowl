@@ -37,7 +37,8 @@ const schemas = {
   [Channels.revokeAlways]: z.object({ toolName: ToolName }).strict(),
   [Channels.setTokenLimit]: z
     .object({ limit: z.number().int().positive().max(1_000_000_000).nullable() })
-    .strict()
+    .strict(),
+  [Channels.setPiiMasking]: z.object({ enabled: z.boolean() }).strict()
 } as const
 
 export type Handler = (payload: unknown) => Promise<Result<unknown>>
@@ -96,6 +97,9 @@ export function createHandlers(
     ),
     [Channels.setTokenLimit]: handle(schemas[Channels.setTokenLimit], ({ limit }, s) =>
       s.setDailyTokenLimit(limit)
+    ),
+    [Channels.setPiiMasking]: handle(schemas[Channels.setPiiMasking], ({ enabled }, s) =>
+      s.setPiiMasking(enabled)
     )
   }
 }

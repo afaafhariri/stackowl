@@ -1,4 +1,12 @@
-import { ArrowUp, CircleDot, EyeOff, GitPullRequest, Mail, RotateCcw, Square } from 'lucide-react'
+import {
+  ArrowUp,
+  CircleDot,
+  EyeOff,
+  GitPullRequest,
+  RotateCcw,
+  ShieldAlert,
+  Square
+} from 'lucide-react'
 import { useEffect, useRef, useLayoutEffect, useState } from 'react'
 import type { Decision } from '../../../shared/ipc-contract'
 import type { Chat as ChatState } from '../state/useChat'
@@ -7,9 +15,9 @@ import { Markdown } from './Markdown'
 import { ApprovalCard, ToolCard } from './ToolCards'
 
 const SUGGESTIONS = [
+  { text: 'Triage open incidents and recent deploys', icon: ShieldAlert },
   { text: 'What PRs need my review?', icon: GitPullRequest },
-  { text: 'Which issues are assigned to me?', icon: CircleDot },
-  { text: 'Anything unread in my inbox?', icon: Mail }
+  { text: 'Which issues are assigned to me?', icon: CircleDot }
 ]
 
 export function Chat({
@@ -87,10 +95,10 @@ function EmptyState({
   return (
     <div className="flex h-full flex-col items-center justify-center gap-6 px-6 text-center">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">How can I help?</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">StackOwl Incident Triage</h1>
         <p className="mt-2 text-sm text-muted">
-          Ask about your pull requests, issues or mail. Anything that sends or changes something
-          waits for your approval.
+          Investigate Sentry errors, correlate GitHub commits and PRs, and draft fixes. Secrets are
+          redacted automatically and every external write waits for your approval.
         </p>
       </div>
       <div className="flex flex-wrap justify-center gap-2">
@@ -224,7 +232,9 @@ function Composer({
           rows={1}
           value={draft}
           disabled={disabled}
-          placeholder={busy ? 'Working…' : 'Ask about your PRs, issues, mail…'}
+          placeholder={
+            busy ? 'Investigating…' : 'Paste an error, Sentry issue, or ask about GitHub…'
+          }
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey) {

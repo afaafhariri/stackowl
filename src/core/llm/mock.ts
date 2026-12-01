@@ -66,8 +66,8 @@ export class MockModel implements LanguageModelV4 {
   }
 
   /**
-   * Echo, plus keyword-triggered tool calls so the tool and approval flows work offline:
-   * mention pull requests, unread email, or sending.
+   * Echo, plus keyword-triggered tool calls so the tool flows work offline:
+   * mention pull requests or issues.
    */
   static demo({ delayMs = 30 } = {}): MockModel {
     let calls = 0
@@ -182,25 +182,13 @@ function pickTool(
     tokens.some((t, i) => t === first && next.includes(tokens[i + 1] ?? ''))
 
   if (
-    available.includes('gmail_send_draft') &&
-    (has('send') || follows('email', 'him', 'her', 'them'))
-  ) {
-    return {
-      name: 'gmail_send_draft',
-      input: { to: 'teammate@example.com', subject: 'Quick update', body: text }
-    }
-  }
-  if (
     available.includes('github_list_pull_requests') &&
     (has('pr', 'prs') || follows('pull', 'request', 'requests'))
   ) {
     return { name: 'github_list_pull_requests', input: { filter: 'review_requested' } }
   }
-  if (
-    available.includes('gmail_list_unread') &&
-    has('unread', 'inbox', 'email', 'emails', 'mail')
-  ) {
-    return { name: 'gmail_list_unread', input: { limit: 5 } }
+  if (available.includes('github_list_issues') && has('issue', 'issues', 'incident', 'incidents')) {
+    return { name: 'github_list_issues', input: { filter: 'assigned' } }
   }
   return undefined
 }

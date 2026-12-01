@@ -39,6 +39,7 @@ export const Channels = {
   respond: 'agent:respond',
   revokeAlways: 'agent:revoke-always',
   setTokenLimit: 'agent:set-token-limit',
+  setPiiMasking: 'agent:set-pii-masking',
   activity: 'agent:activity',
   setModel: 'agent:set-model',
   listModels: 'agent:list-models',
@@ -73,6 +74,8 @@ export interface AgentApi {
   revokeAlways(toolName: string): Promise<Result<null>>
   /** Sets the daily token limit; `null` turns it off. */
   setTokenLimit(limit: number | null): Promise<Result<null>>
+  /** Turns PII masking (emails and IP addresses) on or off. Secret redaction stays always on. */
+  setPiiMasking(enabled: boolean): Promise<Result<null>>
   /** The activity log, newest first. */
   activity(): Promise<Result<ActivityEntry[]>>
   /** Switches provider and model for the next message. `modelId` is ignored for `mock`. */

@@ -19,6 +19,7 @@ const agent: AgentApi = {
     ipcRenderer.invoke(Channels.respond, { runId, toolCallId, decision }),
   revokeAlways: (toolName) => ipcRenderer.invoke(Channels.revokeAlways, { toolName }),
   setTokenLimit: (limit) => ipcRenderer.invoke(Channels.setTokenLimit, { limit }),
+  setPiiMasking: (enabled) => ipcRenderer.invoke(Channels.setPiiMasking, { enabled }),
   activity: () => ipcRenderer.invoke(Channels.activity),
   setModel: (provider, modelId) => ipcRenderer.invoke(Channels.setModel, { provider, modelId }),
   listModels: (provider) => ipcRenderer.invoke(Channels.listModels, { provider }),

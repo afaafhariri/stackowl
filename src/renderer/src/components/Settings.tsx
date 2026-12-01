@@ -1,4 +1,4 @@
-import { Check, KeyRound } from 'lucide-react'
+import { Check, KeyRound, ShieldCheck } from 'lucide-react'
 import { useEffect, useId, useState } from 'react'
 import type {
   ModelList,
@@ -66,6 +66,9 @@ export function Settings({
                   state={state}
                 />
               ))}
+            </Section>
+            <Section title="Privacy & redaction">
+              <RedactionSection state={state} piiMasking={settings.piiMasking} />
             </Section>
             <Section title="Daily token limit">
               <TokenLimit state={state} />
@@ -228,6 +231,67 @@ function SecretField({
           {message.text}
         </p>
       )}
+    </div>
+  )
+}
+
+/** Secret redaction is always on; PII masking (emails and IP addresses) can be toggled. */
+function RedactionSection({
+  state,
+  piiMasking
+}: {
+  state: SettingsState
+  piiMasking: boolean
+}): React.JSX.Element {
+  const toggleId = useId()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const toggle = async (next: boolean): Promise<void> => {
+    setBusy(true)
+    const err = await state.setPiiMasking(next)
+    setBusy(false)
+    setError(err)
+  }
+
+  return (
+    <div className="divide-y divide-line rounded-xl border border-line bg-panel">
+      <div className="flex items-start gap-3 px-4 py-3">
+        <ShieldCheck className="mt-0.5 size-4 shrink-0 text-ok" aria-hidden />
+        <div className="min-w-0 flex-1">
+          <div className="text-sm font-medium">Secret &amp; credential redaction</div>
+          <p className="mt-0.5 text-xs text-muted">
+            Saved keys, JWTs, Bearer/Basic auth headers, database URLs, Sentry DSNs, private keys,
+            and session cookies are always hidden before messages or tool results reach the model.
+          </p>
+        </div>
+        <span className="badge shrink-0 border-ok/40 text-ok">Always on</span>
+      </div>
+      <div className="flex items-start gap-3 px-4 py-3">
+        <div className="min-w-0 flex-1">
+          <label htmlFor={toggleId} className="cursor-pointer text-sm font-medium">
+            Mask PII in logs and messages
+          </label>
+          <p className="mt-0.5 text-xs text-muted">
+            Replaces email addresses and IP addresses before sending data to the model. Turn off
+            temporarily when debugging an IP- or user-specific incident.
+          </p>
+          {error && (
+            <p role="status" className="mt-1 text-xs text-danger">
+              {error}
+            </p>
+          )}
+        </div>
+        <input
+          id={toggleId}
+          type="checkbox"
+          role="switch"
+          checked={piiMasking}
+          disabled={busy}
+          onChange={(e) => void toggle(e.target.checked)}
+          className="mt-1 size-4 shrink-0 cursor-pointer accent-accent"
+        />
+      </div>
     </div>
   )
 }

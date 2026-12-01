@@ -117,6 +117,8 @@ export interface Settings {
   tools: ToolInfo[]
   /** Tokens used today and the daily limit. */
   usage: UsageToday
+  /** Whether emails and IP addresses are masked in addition to always-on secret redaction. */
+  piiMasking: boolean
 }
 
 export type SecretName = 'gemini_api_key' | 'github_token'
@@ -127,6 +129,7 @@ const SECRET_KEYS: Record<SecretName, string> = {
 }
 
 const MODEL_CHOICE_KEY = 'model_choice'
+const PII_MASKING_KEY = 'pii_masking'
 
 /** e.g. "Gemini · <model id>" or "Offline demo". */
 function describeModel(config: LlmConfig): string {
@@ -328,7 +331,7 @@ export class AgentService {
       case 'redacted':
         this.record(
           'neutral',
-          'Hid a secret from the model',
+          'Hid sensitive data from the model',
           `${event.hidden.join(', ')} in ${event.source === 'message' ? 'your message' : (event.toolName ?? 'a tool result')}`
         )
         break
@@ -363,8 +366,22 @@ export class AgentService {
         alwaysAllowed: effect === 'write' && always.includes(name),
         networkHosts: [...networkHosts]
       })),
-      usage: await this.usage.today()
+      usage: await this.usage.today(),
+      piiMasking: await this.piiMasking()
     }
+  }
+
+  /** PII masking (emails and IP addresses) defaults to on; secret redaction is always on. */
+  private async piiMasking(): Promise<boolean> {
+    const saved = await this.preferences.get(PII_MASKING_KEY)
+    return typeof saved === 'boolean' ? saved : true
+  }
+
+  /** Turns PII masking (emails and IP addresses) on or off. Secret redaction stays always on. */
+  async setPiiMasking(enabled: boolean): Promise<void> {
+    await this.preferences.set(PII_MASKING_KEY, enabled)
+    this.deps.logger.info('pii masking changed', { enabled })
+    this.record('neutral', enabled ? 'Turned on PII masking' : 'Turned off PII masking')
   }
 
   /** Write-only: the value goes to the secret store and is never returned. */
@@ -492,13 +509,14 @@ export class AgentService {
     this.conversations.set(conversationId, history)
     const emit = (event: RunEvent): void => this.emit(runId, event)
     try {
-      // Built per run, so a key saved a moment ago is hidden too.
+      // Built per run, so a key or PII setting changed a moment ago is picked up too.
       const redactor = await Redactor.fromStore(
         secrets,
         (Object.keys(SECRET_KEYS) as SecretName[]).map((name) => ({
           label: SECRET_LABELS[name],
           key: SECRET_KEYS[name]
-        }))
+        })),
+        { maskPii: await this.piiMasking() }
       )
       const message = redactor.text(text)
       this.record('neutral', 'You asked', message.text)

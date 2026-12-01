@@ -69,7 +69,7 @@ describe('settings', () => {
     const agent = new FakeAgent()
     render(<App agent={agent} />)
     await screen.findByRole('textbox', { name: 'Message' })
-    agent.always.add('gmail_send_draft') // e.g. chosen on an approval card during a run
+    agent.always.add('github_create_issue') // e.g. chosen on an approval card during a run
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
     const tools = within(await screen.findByRole('region', { name: 'Tools' }))
     expect(await tools.findByText('Always allowed')).toBeTruthy()
@@ -77,14 +77,16 @@ describe('settings', () => {
 
   it('lets you revoke an always-allowed tool', async () => {
     const agent = new FakeAgent()
-    agent.always.add('gmail_send_draft')
+    agent.always.add('github_create_issue')
     await openSettings(agent)
     const tools = within(await screen.findByRole('region', { name: 'Tools' }))
     expect(tools.getByText('Always allowed')).toBeTruthy()
 
-    fireEvent.click(tools.getByRole('button', { name: 'Revoke always allow for gmail_send_draft' }))
+    fireEvent.click(
+      tools.getByRole('button', { name: 'Revoke always allow for github_create_issue' })
+    )
     expect(await tools.findByText('Asks first')).toBeTruthy()
-    expect(agent.calls.at(-1)).toEqual(['revokeAlways', 'gmail_send_draft'])
+    expect(agent.calls.at(-1)).toEqual(['revokeAlways', 'github_create_issue'])
   })
 
   it('removes a saved key', async () => {
@@ -102,6 +104,24 @@ describe('settings', () => {
     const agent = new FakeAgent('LLM_MODEL_ID is required')
     await openSettings(agent)
     expect(await screen.findByText('LLM_MODEL_ID is required')).toBeTruthy()
+  })
+})
+
+describe('privacy & redaction', () => {
+  it('shows secret redaction as always on and toggles PII masking', async () => {
+    const agent = new FakeAgent()
+    await openSettings(agent)
+    const section = within(await screen.findByRole('region', { name: 'Privacy & redaction' }))
+    expect(section.getByText('Always on')).toBeTruthy()
+
+    const toggle = section.getByRole('switch', {
+      name: 'Mask PII in logs and messages'
+    }) as HTMLInputElement
+    expect(toggle.checked).toBe(true)
+
+    fireEvent.click(toggle)
+    expect(agent.calls).toContainEqual(['setPiiMasking', false])
+    expect(await section.findByRole('switch', { checked: false })).toBeTruthy()
   })
 })
 

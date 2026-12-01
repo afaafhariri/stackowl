@@ -31,6 +31,8 @@ export class FakeAgent implements AgentApi {
   }
   /** Today's usage as the settings report it. */
   usage: { tokensToday: number; limit: number | null } = { tokensToday: 1234, limit: 1_000_000 }
+  /** Whether PII masking is enabled. */
+  piiMasking = true
   private listeners = new Set<(params: RunEventParams) => void>()
   private activityListeners = new Set<(entry: ActivityEntry) => void>()
   /** The saved log, oldest first, as main would return it. */
@@ -53,6 +55,7 @@ export class FakeAgent implements AgentApi {
       geminiApiKeySet: this.secrets.has('gemini_api_key'),
       githubTokenSet: this.secrets.has('github_token'),
       usage: { ...this.usage },
+      piiMasking: this.piiMasking,
       tools: [
         {
           name: 'github_list_pull_requests',
@@ -62,10 +65,10 @@ export class FakeAgent implements AgentApi {
           networkHosts: ['api.github.com']
         },
         {
-          name: 'gmail_send_draft',
-          description: 'Send an email.',
+          name: 'github_create_issue',
+          description: 'Create an incident issue.',
           effect: 'write',
-          alwaysAllowed: this.always.has('gmail_send_draft'),
+          alwaysAllowed: this.always.has('github_create_issue'),
           networkHosts: []
         }
       ]
@@ -125,6 +128,11 @@ export class FakeAgent implements AgentApi {
       })
     }
     this.usage = { ...this.usage, limit }
+    return ok(null)
+  }
+  setPiiMasking(enabled: boolean): Promise<Result<null>> {
+    this.calls.push(['setPiiMasking', enabled])
+    this.piiMasking = enabled
     return ok(null)
   }
   revokeAlways(toolName: string): Promise<Result<null>> {

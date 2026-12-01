@@ -18,7 +18,7 @@ async function sendMessage(agent: FakeAgent, text: string): Promise<void> {
   await act(async () => {})
 }
 
-const draft = { to: 'sam@example.com', subject: 'Hi', body: 'Hello' }
+const draft = { repo: 'acme/api', title: 'Checkout 500 spike', body: 'Correlated to deploy' }
 
 afterEach(cleanup)
 
@@ -88,19 +88,24 @@ describe('chat screen', () => {
     render(<App agent={agent} />)
     await sendMessage(agent, 'send it')
 
-    agent.emit({ type: 'tool_call', toolCallId: 't1', toolName: 'gmail_send_draft', input: draft })
+    agent.emit({
+      type: 'tool_call',
+      toolCallId: 't1',
+      toolName: 'github_create_issue',
+      input: draft
+    })
     agent.emit({
       type: 'confirmation_request',
       scopes: ['once', 'task', 'always'],
       untrustedSources: [],
       toolCallId: 't1',
-      toolName: 'gmail_send_draft',
-      description: 'Send an email',
+      toolName: 'github_create_issue',
+      description: 'Create an incident issue',
       input: draft
     })
 
-    const card = screen.getByRole('group', { name: 'Approve gmail_send_draft?' })
-    expect(card.textContent).toContain('"to": "sam@example.com"')
+    const card = screen.getByRole('group', { name: 'Approve github_create_issue?' })
+    expect(card.textContent).toContain('"repo": "acme/api"')
     const approve = screen.getByRole('button', { name: 'Approve once' })
     expect(document.activeElement).not.toBe(approve)
 
@@ -125,8 +130,8 @@ describe('chat screen', () => {
       scopes: ['once', 'task', 'always'],
       untrustedSources: [],
       toolCallId: 't1',
-      toolName: 'gmail_send_draft',
-      description: 'Send an email',
+      toolName: 'github_create_issue',
+      description: 'Create an incident issue',
       input: draft
     })
 
@@ -139,7 +144,7 @@ describe('chat screen', () => {
     agent.emit({
       type: 'tool_result',
       toolCallId: 't1',
-      toolName: 'gmail_send_draft',
+      toolName: 'github_create_issue',
       result: { status: 'rejected', reason: 'no' }
     })
     expect(chatArea().getByText('Rejected')).toBeTruthy()
@@ -200,8 +205,8 @@ describe('agent panel', () => {
       scopes: ['once', 'task', 'always'],
       untrustedSources: [],
       toolCallId: 't1',
-      toolName: 'gmail_send_draft',
-      description: 'Send an email',
+      toolName: 'github_create_issue',
+      description: 'Create an incident issue',
       input: draft
     })
     expect(panel.getByRole('status', { name: 'Agent status' }).textContent).toContain(
@@ -234,7 +239,7 @@ describe('activity log', () => {
     expect(earlier.getByText('github_list_pull_requests')).toBeTruthy()
     expect(panel.queryByRole('region', { name: 'Today' })).toBeNull()
 
-    agent.record(entry('c', now, 'Approved once', 'gmail_send_draft'))
+    agent.record(entry('c', now, 'Approved once', 'github_create_issue'))
     const today = within(panel.getByRole('region', { name: 'Today' }))
     expect(today.getByText('Approved once')).toBeTruthy()
     // Newest day first, and each entry only once even if it also comes back from a reload.
@@ -273,8 +278,8 @@ describe('approval scopes', () => {
     scopes,
     untrustedSources,
     toolCallId: 't1',
-    toolName: 'gmail_send_draft',
-    description: 'Send an email',
+    toolName: 'github_create_issue',
+    description: 'Create an incident issue',
     input: draft
   })
 
@@ -298,10 +303,10 @@ describe('approval scopes', () => {
   it('after an untrusted read, explains why and offers only "once"', async () => {
     const agent = new FakeAgent()
     render(<App agent={agent} />)
-    await sendMessage(agent, 'reply to that email')
-    agent.emit(ask(['once'], ['gmail_list_unread']))
-    const card = screen.getByRole('group', { name: 'Approve gmail_send_draft?' })
-    expect(card.textContent).toContain('outside sources (gmail_list_unread)')
+    await sendMessage(agent, 'file an incident ticket')
+    agent.emit(ask(['once'], ['sentry_get_issue_details']))
+    const card = screen.getByRole('group', { name: 'Approve github_create_issue?' })
+    expect(card.textContent).toContain('outside sources (sentry_get_issue_details)')
     expect(screen.getByRole('button', { name: 'Approve once' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Allow for this task' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Always allow' })).toBeNull()
@@ -310,12 +315,17 @@ describe('approval scopes', () => {
   it('marks a write that ran without asking', async () => {
     const agent = new FakeAgent()
     render(<App agent={agent} />)
-    await sendMessage(agent, 'send it')
-    agent.emit({ type: 'tool_call', toolCallId: 't1', toolName: 'gmail_send_draft', input: draft })
+    await sendMessage(agent, 'create ticket')
+    agent.emit({
+      type: 'tool_call',
+      toolCallId: 't1',
+      toolName: 'github_create_issue',
+      input: draft
+    })
     agent.emit({
       type: 'auto_approved',
       toolCallId: 't1',
-      toolName: 'gmail_send_draft',
+      toolName: 'github_create_issue',
       scope: 'always'
     })
     expect(chatArea().getByText('Always allowed')).toBeTruthy()

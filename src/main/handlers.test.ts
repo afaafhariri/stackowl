@@ -49,6 +49,8 @@ describe('IPC handlers', () => {
       [Channels.setTokenLimit, { limit: -1 }],
       [Channels.setTokenLimit, { limit: '1000000' }],
       [Channels.setTokenLimit, { limit: 1.5 }],
+      [Channels.setPiiMasking, { enabled: 'yes' }],
+      [Channels.setPiiMasking, {}],
       [Channels.settings, { unexpected: 1 }],
       [Channels.cancelRun, 'r']
     ] as const
@@ -87,8 +89,9 @@ describe('IPC handlers', () => {
   it('report settings without secret values', async () => {
     const { handlers } = setup()
     await handlers[Channels.setSecret]({ name: 'gemini_api_key', value: 'super-secret' })
+    await handlers[Channels.setPiiMasking]({ enabled: false })
     const result = await handlers[Channels.settings](undefined)
-    expect(result).toMatchObject({ ok: true, value: { geminiApiKeySet: true } })
+    expect(result).toMatchObject({ ok: true, value: { geminiApiKeySet: true, piiMasking: false } })
     expect(JSON.stringify(result)).not.toContain('super-secret')
   })
 
