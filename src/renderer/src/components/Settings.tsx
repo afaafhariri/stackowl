@@ -23,7 +23,7 @@ const SECRETS: Array<{
   {
     name: 'github_token',
     label: 'GitHub token',
-    help: 'A fine-grained token with read-only Pull requests and Issues. Only sent to GitHub.',
+    help: 'A fine-grained token with Contents, Actions, Pull requests, and Issues read access (plus Issues write for creating tickets or comments). Only sent to GitHub.',
     isSet: (s) => s.githubTokenSet
   },
   {
@@ -75,6 +75,9 @@ export function Settings({
             </Section>
             <Section title="Sentry">
               <SentrySection state={state} settings={settings} />
+            </Section>
+            <Section title="GitHub">
+              <GitHubSection state={state} settings={settings} />
             </Section>
             <Section title="Privacy & redaction">
               <RedactionSection state={state} piiMasking={settings.piiMasking} />
@@ -410,6 +413,136 @@ function SentryForm({
           )}
           <button type="submit" className="btn-primary" disabled={busy || unchanged}>
             Save Sentry settings
+          </button>
+        </div>
+      </form>
+    </>
+  )
+}
+
+function parseRepoList(text: string): string[] {
+  return text
+    .split(/[\n,]+/)
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+}
+
+/** Optional GitHub write repository allowlist enforced deterministically before any write call. */
+function GitHubSection({
+  state,
+  settings
+}: {
+  state: SettingsState
+  settings: SettingsData
+}): React.JSX.Element {
+  const [message, setMessage] = useState<Message>(null)
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border border-line bg-panel p-4">
+      <GitHubWriteAllowlistForm
+        key={settings.githubAllowedWriteRepos.join('\n')}
+        state={state}
+        settings={settings}
+        onMessage={setMessage}
+      />
+      {message && (
+        <p role="status" className={`text-xs ${message.error ? 'text-danger' : 'text-ok'}`}>
+          {message.text}
+        </p>
+      )}
+    </div>
+  )
+}
+
+function GitHubWriteAllowlistForm({
+  state,
+  settings,
+  onMessage
+}: {
+  state: SettingsState
+  settings: SettingsData
+  onMessage: (message: Message) => void
+}): React.JSX.Element {
+  const fieldId = useId()
+  const [text, setText] = useState(settings.githubAllowedWriteRepos.join('\n'))
+  const [busy, setBusy] = useState(false)
+
+  const parsed = parseRepoList(text)
+  const unchanged =
+    parsed.length === settings.githubAllowedWriteRepos.length &&
+    parsed.every((repo, idx) => repo === settings.githubAllowedWriteRepos[idx])
+
+  const restricted = settings.githubAllowedWriteRepos.length > 0
+  const statusLabel = restricted
+    ? `Restricted to ${settings.githubAllowedWriteRepos.length} ${
+        settings.githubAllowedWriteRepos.length === 1 ? 'repo' : 'repos'
+      }`
+    : 'Any repository (asks first)'
+
+  const save = async (): Promise<void> => {
+    setBusy(true)
+    const error = await state.setGithubAllowedWriteRepos(parsed)
+    setBusy(false)
+    onMessage(
+      error
+        ? { error: true, text: error }
+        : {
+            error: false,
+            text:
+              parsed.length > 0
+                ? 'Allowed GitHub write repositories saved.'
+                : 'Cleared allowlist — writes may target any repository after approval.'
+          }
+    )
+  }
+
+  return (
+    <>
+      <div className="flex items-center gap-2 text-sm">
+        <span className="text-muted">Write scope:</span>
+        <span className="font-mono text-xs">{statusLabel}</span>
+        <span
+          className={`ml-auto flex items-center gap-1 text-xs ${
+            settings.githubTokenSet ? 'text-ok' : 'text-muted'
+          }`}
+        >
+          {settings.githubTokenSet && <Check className="size-3.5" aria-hidden />}
+          {settings.githubTokenSet ? 'Connected' : 'Not connected'}
+        </span>
+      </div>
+      <p className="text-xs text-muted">
+        Optionally restrict <span className="font-mono">github_create_issue</span> and{' '}
+        <span className="font-mono">github_post_comment</span> to specific{' '}
+        <span className="font-mono">owner/name</span> repositories (one per line or
+        comma-separated). Leave blank to allow any repository behind approval.
+      </p>
+      <form
+        className="flex flex-col gap-3"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (!busy && !unchanged) void save()
+        }}
+      >
+        <div className="flex flex-col gap-1">
+          <label htmlFor={fieldId} className="text-xs text-muted">
+            Allowed write repositories
+          </label>
+          <textarea
+            id={fieldId}
+            rows={3}
+            value={text}
+            disabled={busy}
+            spellCheck={false}
+            placeholder={'acme/web\nacme/checkout-api'}
+            onChange={(e) => {
+              setText(e.target.value)
+              onMessage(null)
+            }}
+            className="rounded-lg border border-line bg-card px-3 py-2 font-mono text-sm outline-none placeholder:font-sans placeholder:text-muted focus:border-accent/60"
+          />
+        </div>
+        <div className="flex items-center justify-end gap-2">
+          <button type="submit" className="btn-primary" disabled={busy || unchanged}>
+            Save GitHub settings
           </button>
         </div>
       </form>

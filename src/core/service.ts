@@ -13,7 +13,12 @@ import {
   type ActivityTone
 } from './activity'
 import { RunCancelledError, runAgent, type AgentEvent } from './agent/loop'
-import { GITHUB_TOKEN } from './integrations/github'
+import {
+  GITHUB_ALLOWED_WRITE_REPOS_KEY,
+  GITHUB_TOKEN,
+  readAllowedWriteRepos,
+  validateAllowedWriteRepos
+} from './integrations/github'
 import {
   SENTRY_CONFIG_KEY,
   SENTRY_TOKEN,
@@ -122,6 +127,8 @@ export interface Settings {
   modelSource: 'settings' | 'default'
   geminiApiKeySet: boolean
   githubTokenSet: boolean
+  /** Optional allowlist of `owner/name` repos for GitHub write tools; empty = any repo (still asks first). */
+  githubAllowedWriteRepos: string[]
   sentryTokenSet: boolean
   sentryOrg: string
   sentryProject: string
@@ -369,12 +376,14 @@ export class AgentService {
     const always = await this.approvals.alwaysAllowed()
     const config = await this.modelConfig()
     const sentry = await readSentryConfig(this.preferences)
+    const githubAllowedWriteRepos = await readAllowedWriteRepos(this.preferences)
     return {
       llmProvider: config.provider,
       llmModelId: config.provider === 'mock' ? null : (config.modelId ?? null),
       modelSource: config.source,
       geminiApiKeySet: Boolean(await secrets.get(GEMINI_API_KEY)),
       githubTokenSet: Boolean(await secrets.get(GITHUB_TOKEN)),
+      githubAllowedWriteRepos,
       sentryTokenSet: Boolean(await secrets.get(SENTRY_TOKEN)),
       sentryOrg: sentry.org,
       sentryProject: sentry.project,
@@ -404,6 +413,19 @@ export class AgentService {
     })
     const target = org ? (project ? `${org}/${project}` : org) : 'no org set'
     this.record('neutral', 'Updated Sentry settings', `${target} (${host})`)
+  }
+
+  /** Saves the optional allowlist of `owner/name` repos GitHub write tools may target. */
+  async setGithubAllowedWriteRepos(repos: string[]): Promise<void> {
+    const parsed = validateAllowedWriteRepos(repos)
+    if (!parsed.ok) throw new ServiceError('invalid_input', parsed.message)
+    await this.preferences.set(GITHUB_ALLOWED_WRITE_REPOS_KEY, parsed.value)
+    this.deps.logger.info('github allowed write repos changed', { count: parsed.value.length })
+    this.record(
+      'neutral',
+      'Updated GitHub write allowlist',
+      parsed.value.length > 0 ? parsed.value.join(', ') : 'Any repository'
+    )
   }
 
   /** PII masking (emails and IP addresses) defaults to on; secret redaction is always on. */

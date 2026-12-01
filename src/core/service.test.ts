@@ -437,6 +437,42 @@ describe('AgentService', () => {
     )
     expect(settings.tools).toContainEqual(
       expect.objectContaining({
+        name: 'github_list_recent_commits',
+        effect: 'read',
+        networkHosts: ['api.github.com']
+      })
+    )
+    expect(settings.tools).toContainEqual(
+      expect.objectContaining({
+        name: 'github_get_commit_diff',
+        effect: 'read',
+        networkHosts: ['api.github.com']
+      })
+    )
+    expect(settings.tools).toContainEqual(
+      expect.objectContaining({
+        name: 'github_list_workflow_runs',
+        effect: 'read',
+        networkHosts: ['api.github.com']
+      })
+    )
+    expect(settings.tools).toContainEqual(
+      expect.objectContaining({
+        name: 'github_create_issue',
+        effect: 'write',
+        networkHosts: ['api.github.com']
+      })
+    )
+    expect(settings.tools).toContainEqual(
+      expect.objectContaining({
+        name: 'github_post_comment',
+        effect: 'write',
+        networkHosts: ['api.github.com']
+      })
+    )
+    expect(settings.githubAllowedWriteRepos).toEqual([])
+    expect(settings.tools).toContainEqual(
+      expect.objectContaining({
         name: 'sentry_list_issues',
         effect: 'read',
         networkHosts: ['sentry.io']
@@ -494,6 +530,24 @@ describe('AgentService', () => {
     expect(events).toContainEqual({ type: 'redacted', source: 'message', hidden: ['Sentry token'] })
     expect(JSON.stringify(model.requests)).not.toContain('custom-sentry-secret-9999')
     expect(JSON.stringify(model.requests)).toContain('[hidden: Sentry token]')
+  })
+
+  it('validates and persists allowed GitHub write repositories', async () => {
+    const h = new Harness(MockModel.echo({ delayMs: 0 }), stubRegistry())
+
+    await expect(h.service.setGithubAllowedWriteRepos(['not-a-repo'])).rejects.toThrow(
+      /owner\/name/
+    )
+    await expect(h.service.setGithubAllowedWriteRepos(['acme/..'])).rejects.toThrow(/owner\/name/)
+
+    await h.service.setGithubAllowedWriteRepos([' acme/web ', 'ACME/Web', 'acme/checkout-api'])
+    expect((await h.service.settings()).githubAllowedWriteRepos).toEqual([
+      'acme/web',
+      'acme/checkout-api'
+    ])
+
+    await h.service.setGithubAllowedWriteRepos([])
+    expect((await h.service.settings()).githubAllowedWriteRepos).toEqual([])
   })
 
   it('toggles PII masking while keeping secret redaction always on', async () => {

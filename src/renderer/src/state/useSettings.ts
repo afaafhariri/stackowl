@@ -25,6 +25,8 @@ export interface SettingsState {
   setPiiMasking(enabled: boolean): Promise<string | null>
   /** Saves Sentry organization, project, and HTTPS hostname. */
   setSentryConfig(config: SentryConfig): Promise<string | null>
+  /** Saves the optional allowlist of `owner/name` repos GitHub write tools may target. */
+  setGithubAllowedWriteRepos(repos: string[]): Promise<string | null>
   /** Switches provider and model for the next message. */
   setModel(provider: Provider, modelId: string | null): Promise<string | null>
   /** The models a provider offers to the saved key. */
@@ -106,6 +108,15 @@ export function useSettings(agent: AgentApi): SettingsState {
     [agent, refresh]
   )
 
+  const setGithubAllowedWriteRepos = useCallback(
+    async (repos: string[]): Promise<string | null> => {
+      const result = await agent.setGithubAllowedWriteRepos(repos)
+      await refresh()
+      return result.ok ? null : result.error.message
+    },
+    [agent, refresh]
+  )
+
   const setModel = useCallback(
     async (provider: Provider, modelId: string | null): Promise<string | null> => {
       const result = await agent.setModel(provider, modelId)
@@ -133,6 +144,7 @@ export function useSettings(agent: AgentApi): SettingsState {
     setTokenLimit,
     setPiiMasking,
     setSentryConfig,
+    setGithubAllowedWriteRepos,
     setModel,
     listModels
   }

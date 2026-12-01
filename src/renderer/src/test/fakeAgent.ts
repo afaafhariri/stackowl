@@ -38,6 +38,10 @@ export class FakeAgent implements AgentApi {
   sentry: SentryConfig = { org: '', project: '', host: 'sentry.io' }
   /** Next setSentryConfig fails with this message, if set. */
   rejectSentryConfig: string | null = null
+  /** Allowed GitHub write repositories. */
+  githubAllowedWriteRepos: string[] = []
+  /** Next setGithubAllowedWriteRepos fails with this message, if set. */
+  rejectGithubAllowedWriteRepos: string | null = null
   private listeners = new Set<(params: RunEventParams) => void>()
   private activityListeners = new Set<(entry: ActivityEntry) => void>()
   /** The saved log, oldest first, as main would return it. */
@@ -59,6 +63,7 @@ export class FakeAgent implements AgentApi {
       modelSource: this.model.source,
       geminiApiKeySet: this.secrets.has('gemini_api_key'),
       githubTokenSet: this.secrets.has('github_token'),
+      githubAllowedWriteRepos: [...this.githubAllowedWriteRepos],
       sentryTokenSet: this.secrets.has('sentry_token'),
       sentryOrg: this.sentry.org,
       sentryProject: this.sentry.project,
@@ -156,6 +161,16 @@ export class FakeAgent implements AgentApi {
       project: config.project.trim(),
       host: config.host.trim().toLowerCase() || 'sentry.io'
     }
+    return ok(null)
+  }
+  setGithubAllowedWriteRepos(repos: string[]): Promise<Result<null>> {
+    this.calls.push(['setGithubAllowedWriteRepos', repos])
+    if (this.rejectGithubAllowedWriteRepos) {
+      const message = this.rejectGithubAllowedWriteRepos
+      this.rejectGithubAllowedWriteRepos = null
+      return Promise.resolve({ ok: false, error: { code: 'invalid_input', message } })
+    }
+    this.githubAllowedWriteRepos = repos.map((r) => r.trim()).filter(Boolean)
     return ok(null)
   }
   revokeAlways(toolName: string): Promise<Result<null>> {

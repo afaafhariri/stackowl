@@ -177,6 +177,58 @@ describe('sentry settings', () => {
   })
 })
 
+describe('github settings', () => {
+  it('saves and clears allowed GitHub write repositories', async () => {
+    const agent = new FakeAgent()
+    await openSettings(agent)
+
+    const github = within(await screen.findByRole('region', { name: 'GitHub' }))
+    expect(github.getByText('Any repository (asks first)')).toBeTruthy()
+
+    const textarea = github.getByLabelText('Allowed write repositories')
+    fireEvent.change(textarea, { target: { value: 'acme/web\nacme/checkout-api' } })
+    fireEvent.click(github.getByRole('button', { name: 'Save GitHub settings' }))
+
+    expect(await github.findByText('Allowed GitHub write repositories saved.')).toBeTruthy()
+    expect(agent.calls).toContainEqual([
+      'setGithubAllowedWriteRepos',
+      ['acme/web', 'acme/checkout-api']
+    ])
+    expect(github.getByText('Restricted to 2 repos')).toBeTruthy()
+
+    // Clearing the textarea resets back to any repository behind approval.
+    fireEvent.change(github.getByLabelText('Allowed write repositories'), {
+      target: { value: '' }
+    })
+    fireEvent.click(github.getByRole('button', { name: 'Save GitHub settings' }))
+    expect(
+      await github.findByText(
+        'Cleared allowlist — writes may target any repository after approval.'
+      )
+    ).toBeTruthy()
+    expect(github.getByText('Any repository (asks first)')).toBeTruthy()
+  })
+
+  it('shows validation errors returned when saving invalid allowed write repos', async () => {
+    const agent = new FakeAgent()
+    agent.rejectGithubAllowedWriteRepos =
+      'Each repository must be in owner/name format (for example acme/web).'
+    await openSettings(agent)
+
+    const github = within(await screen.findByRole('region', { name: 'GitHub' }))
+    fireEvent.change(github.getByLabelText('Allowed write repositories'), {
+      target: { value: 'invalid-repo' }
+    })
+    fireEvent.click(github.getByRole('button', { name: 'Save GitHub settings' }))
+
+    expect(
+      await github.findByText(
+        'Each repository must be in owner/name format (for example acme/web).'
+      )
+    ).toBeTruthy()
+  })
+})
+
 describe('daily token limit', () => {
   it("shows today's usage and changes or removes the limit", async () => {
     const agent = new FakeAgent()

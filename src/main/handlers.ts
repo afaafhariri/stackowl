@@ -45,6 +45,11 @@ const schemas = {
       project: z.string().max(128),
       host: z.string().max(255)
     })
+    .strict(),
+  [Channels.setGithubAllowedWriteRepos]: z
+    .object({
+      repos: z.array(z.string().max(150)).max(50)
+    })
     .strict()
 } as const
 
@@ -110,6 +115,10 @@ export function createHandlers(
     ),
     [Channels.setSentryConfig]: handle(schemas[Channels.setSentryConfig], (config, s) =>
       s.setSentryConfig(config)
+    ),
+    [Channels.setGithubAllowedWriteRepos]: handle(
+      schemas[Channels.setGithubAllowedWriteRepos],
+      ({ repos }, s) => s.setGithubAllowedWriteRepos(repos)
     )
   }
 }

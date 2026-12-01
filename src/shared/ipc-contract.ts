@@ -43,6 +43,7 @@ export const Channels = {
   setTokenLimit: 'agent:set-token-limit',
   setPiiMasking: 'agent:set-pii-masking',
   setSentryConfig: 'agent:set-sentry-config',
+  setGithubAllowedWriteRepos: 'agent:set-github-allowed-write-repos',
   activity: 'agent:activity',
   setModel: 'agent:set-model',
   listModels: 'agent:list-models',
@@ -81,6 +82,8 @@ export interface AgentApi {
   setPiiMasking(enabled: boolean): Promise<Result<null>>
   /** Saves Sentry organization, project, and HTTPS hostname. */
   setSentryConfig(config: SentryConfig): Promise<Result<null>>
+  /** Saves the optional allowlist of `owner/name` repos GitHub write tools may target. */
+  setGithubAllowedWriteRepos(repos: string[]): Promise<Result<null>>
   /** The activity log, newest first. */
   activity(): Promise<Result<ActivityEntry[]>>
   /** Switches provider and model for the next message. `modelId` is ignored for `mock`. */

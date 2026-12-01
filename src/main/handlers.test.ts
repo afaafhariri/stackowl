@@ -54,6 +54,12 @@ describe('IPC handlers', () => {
       [Channels.setSentryConfig, { org: 'acme' }],
       [Channels.setSentryConfig, { org: 'acme', project: 'web', host: 'sentry.io', extra: true }],
       [Channels.setSentryConfig, { org: 123, project: 'web', host: 'sentry.io' }],
+      [Channels.setGithubAllowedWriteRepos, { repos: 'acme/web' }],
+      [Channels.setGithubAllowedWriteRepos, { repos: ['acme/web'], extra: true }],
+      [
+        Channels.setGithubAllowedWriteRepos,
+        { repos: Array.from({ length: 51 }, () => 'acme/web') }
+      ],
       [Channels.settings, { unexpected: 1 }],
       [Channels.cancelRun, 'r']
     ] as const
@@ -98,12 +104,16 @@ describe('IPC handlers', () => {
       project: 'checkout',
       host: 'us.sentry.io'
     })
+    await handlers[Channels.setGithubAllowedWriteRepos]({
+      repos: ['acme/web', 'acme/checkout']
+    })
     await handlers[Channels.setPiiMasking]({ enabled: false })
     const result = await handlers[Channels.settings](undefined)
     expect(result).toMatchObject({
       ok: true,
       value: {
         geminiApiKeySet: true,
+        githubAllowedWriteRepos: ['acme/web', 'acme/checkout'],
         sentryTokenSet: true,
         sentryOrg: 'acme',
         sentryProject: 'checkout',

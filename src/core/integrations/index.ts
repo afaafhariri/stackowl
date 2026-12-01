@@ -2,7 +2,13 @@ import type { ToolRegistry } from '../tools'
 import { GitHubApi, githubTools } from './github'
 import { SentryApi, sentryTools } from './sentry'
 
-export { GITHUB_TOKEN, GitHubApi } from './github'
+export {
+  GITHUB_ALLOWED_WRITE_REPOS_KEY,
+  GITHUB_TOKEN,
+  GitHubApi,
+  readAllowedWriteRepos,
+  validateAllowedWriteRepos
+} from './github'
 export {
   DEFAULT_SENTRY_HOST,
   SENTRY_CONFIG_KEY,
