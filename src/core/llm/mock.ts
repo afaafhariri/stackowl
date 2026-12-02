@@ -10,6 +10,14 @@ import type {
   LanguageModelV4StreamPart,
   LanguageModelV4Usage
 } from '@ai-sdk/provider'
+import {
+  DEMO_CULPRIT_SHA,
+  DEMO_GITHUB_REPO,
+  DEMO_SENTRY_ISSUE_ID,
+  DEMO_SENTRY_ORG,
+  DEMO_SENTRY_PROJECT,
+  DEMO_SENTRY_SHORT_ID
+} from '../incident/demo'
 import type { JsonValue } from '../json'
 
 /** One model turn: text and/or tool calls. */
@@ -66,22 +74,36 @@ export class MockModel implements LanguageModelV4 {
   }
 
   /**
-   * Echo, plus keyword-triggered tool calls so the tool flows work offline:
-   * mention pull requests or issues.
+   * Offline demo model:
+   * - Runs a realistic multi-step incident triage scenario (Sentry -> redaction + prompt injection
+   *   defense -> GitHub commits -> deterministic stack correlation -> diff -> tainted one-off
+   *   approval for `github_create_issue`) when asked to triage/investigate an incident.
+   * - Supports single-step PR/issue lookups and falls back to echoing other messages.
    */
   static demo({ delayMs = 30 } = {}): MockModel {
     let calls = 0
+    const nextCallId = (): string => {
+      calls += 1
+      return `mock-call-${calls}`
+    }
+
     return new MockModel((request) => {
+      const text = lastUserText(request.prompt)
+      const toolHistory = toolResultsSinceLastUser(request.prompt)
+
+      if (isIncidentTriagePrompt(text) && request.toolNames.includes('sentry_list_issues')) {
+        return nextIncidentTurn(toolHistory, request.toolNames, nextCallId)
+      }
+
       const last = request.prompt.at(-1)
       if (last?.role === 'tool') {
         const part = last.content.find((p) => p.type === 'tool-result')
         return words(summarize(part?.toolName ?? 'tool', part?.output))
       }
-      const text = lastUserText(request.prompt)
+
       const pick = pickTool(text, request.toolNames)
       if (!pick) return words(`(mock) You said: ${text}`)
-      calls += 1
-      return [{ toolCall: { id: `mock-call-${calls}`, name: pick.name, input: pick.input } }]
+      return [{ toolCall: { id: nextCallId(), name: pick.name, input: pick.input } }]
     }, delayMs)
   }
 
@@ -114,6 +136,11 @@ export class MockModel implements LanguageModelV4 {
       })
     }
   }
+}
+
+interface RecordedToolResult {
+  toolName: string
+  value: unknown
 }
 
 function toParts(turn: Turn, usage: LanguageModelV4Usage): LanguageModelV4StreamPart[] {
@@ -155,28 +182,330 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   })
 }
 
-function lastUserText(prompt: LanguageModelV4Prompt): string {
+function lastUserIndex(prompt: LanguageModelV4Prompt): number {
   for (let i = prompt.length - 1; i >= 0; i--) {
-    const message = prompt[i]
-    if (message.role === 'user') {
-      return message.content.map((p) => (p.type === 'text' ? p.text : '')).join('')
+    if (prompt[i].role === 'user') return i
+  }
+  return -1
+}
+
+function lastUserText(prompt: LanguageModelV4Prompt): string {
+  const index = lastUserIndex(prompt)
+  if (index === -1) return ''
+  const message = prompt[index]
+  if (message.role !== 'user') return ''
+  return message.content.map((p) => (p.type === 'text' ? p.text : '')).join('')
+}
+
+function toolResultsSinceLastUser(prompt: LanguageModelV4Prompt): RecordedToolResult[] {
+  const start = lastUserIndex(prompt)
+  const results: RecordedToolResult[] = []
+  for (let i = start + 1; i < prompt.length; i++) {
+    const msg = prompt[i]
+    if (msg.role !== 'tool') continue
+    for (const part of msg.content) {
+      if (part.type === 'tool-result') {
+        results.push({ toolName: part.toolName, value: unwrap(part.output) })
+      }
     }
   }
-  return ''
+  return results
 }
 
 function words(text: string): Turn {
   return text.split(' ').map((w, i) => ({ text: i === 0 ? w : ` ${w}` }))
 }
 
+function tokenize(text: string): string[] {
+  return text
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean)
+}
+
+const INCIDENT_KEYWORDS = new Set([
+  'triage',
+  'sentry',
+  'incident',
+  'incidents',
+  'demo',
+  'checkout',
+  'outage',
+  'spike',
+  'investigate',
+  'error',
+  'errors',
+  'crash',
+  'p1',
+  'alert',
+  'alerts'
+])
+
+function isIncidentTriagePrompt(text: string): boolean {
+  return tokenize(text).some((token) => INCIDENT_KEYWORDS.has(token))
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null
+}
+
+function nextIncidentTurn(
+  history: RecordedToolResult[],
+  available: string[],
+  nextCallId: () => string
+): Turn {
+  const last = history.at(-1)
+
+  if (!last) {
+    return [
+      {
+        toolCall: {
+          id: nextCallId(),
+          name: 'sentry_list_issues',
+          input: {
+            org: DEMO_SENTRY_ORG,
+            project: DEMO_SENTRY_PROJECT,
+            query: 'is:unresolved',
+            stats_period: '24h',
+            sort: 'freq',
+            limit: 5
+          }
+        }
+      }
+    ]
+  }
+
+  const lastObj = asRecord(last.value)
+  const lastStatus = typeof lastObj?.status === 'string' ? lastObj.status : null
+
+  if (last.toolName === 'sentry_list_issues') {
+    if (
+      lastStatus === 'not_connected' ||
+      lastStatus === 'not_configured' ||
+      lastStatus === 'error'
+    ) {
+      return words(summarize(last.toolName, last.value))
+    }
+    const issues = Array.isArray(lastObj?.issues) ? lastObj.issues : []
+    const topIssue = asRecord(issues[0])
+    const issueId = typeof topIssue?.id === 'string' ? topIssue.id : DEMO_SENTRY_ISSUE_ID
+    if (available.includes('sentry_get_issue_details')) {
+      return [
+        {
+          toolCall: {
+            id: nextCallId(),
+            name: 'sentry_get_issue_details',
+            input: { org: DEMO_SENTRY_ORG, issue_id: issueId }
+          }
+        }
+      ]
+    }
+    return words(summarize(last.toolName, last.value))
+  }
+
+  if (last.toolName === 'sentry_get_issue_details') {
+    if (available.includes('github_list_recent_commits')) {
+      return [
+        {
+          toolCall: {
+            id: nextCallId(),
+            name: 'github_list_recent_commits',
+            input: {
+              repo: DEMO_GITHUB_REPO,
+              branch: 'main',
+              include_files: true,
+              limit: 10
+            }
+          }
+        }
+      ]
+    }
+    return words(summarize(last.toolName, last.value))
+  }
+
+  if (last.toolName === 'github_list_recent_commits') {
+    const details = asRecord(history.find((r) => r.toolName === 'sentry_get_issue_details')?.value)
+    const latestEvent = asRecord(details?.latest_event)
+    const exceptions = Array.isArray(latestEvent?.exceptions) ? latestEvent.exceptions : []
+    const firstEx = asRecord(exceptions[0])
+    const rawFrames = Array.isArray(firstEx?.frames) ? firstEx.frames : []
+    const stackFrames: JsonValue[] = rawFrames
+      .map((frame) => asRecord(frame))
+      .filter((frame): frame is Record<string, unknown> =>
+        Boolean(frame && typeof frame.filename === 'string')
+      )
+      .map((frame) => ({
+        filename: frame.filename as string,
+        function: typeof frame.function === 'string' ? frame.function : null,
+        line: typeof frame.line === 'number' ? frame.line : null,
+        in_app: typeof frame.in_app === 'boolean' ? frame.in_app : true
+      }))
+
+    const rawCommits = Array.isArray(lastObj?.commits) ? lastObj.commits : []
+    const commits: JsonValue[] = rawCommits
+      .map((commit) => asRecord(commit))
+      .filter((commit): commit is Record<string, unknown> =>
+        Boolean(commit && typeof commit.sha === 'string')
+      )
+      .map((commit) => ({
+        sha: commit.sha as string,
+        message: typeof commit.message === 'string' ? commit.message : null,
+        author: typeof commit.author === 'string' ? commit.author : null,
+        timestamp: typeof commit.timestamp === 'string' ? commit.timestamp : null,
+        files: Array.isArray(commit.files)
+          ? commit.files.filter((f): f is string => typeof f === 'string')
+          : [],
+        url: typeof commit.url === 'string' ? commit.url : null
+      }))
+
+    if (
+      available.includes('correlate_stack_with_commits') &&
+      stackFrames.length > 0 &&
+      commits.length > 0
+    ) {
+      return [
+        {
+          toolCall: {
+            id: nextCallId(),
+            name: 'correlate_stack_with_commits',
+            input: {
+              stack_frames: stackFrames,
+              commits,
+              release_sha:
+                typeof latestEvent?.release_sha === 'string' ? latestEvent.release_sha : null,
+              event_timestamp:
+                typeof latestEvent?.timestamp === 'string' ? latestEvent.timestamp : null,
+              max_candidates: 3
+            }
+          }
+        }
+      ]
+    }
+
+    if (available.includes('github_get_commit_diff')) {
+      return [
+        {
+          toolCall: {
+            id: nextCallId(),
+            name: 'github_get_commit_diff',
+            input: { repo: DEMO_GITHUB_REPO, sha: DEMO_CULPRIT_SHA }
+          }
+        }
+      ]
+    }
+    return words(summarize(last.toolName, last.value))
+  }
+
+  if (last.toolName === 'correlate_stack_with_commits') {
+    const candidates = Array.isArray(lastObj?.candidates) ? lastObj.candidates : []
+    const top = asRecord(candidates[0])
+    const sha = typeof top?.sha === 'string' ? top.sha : DEMO_CULPRIT_SHA
+    if (available.includes('github_get_commit_diff')) {
+      return [
+        {
+          toolCall: {
+            id: nextCallId(),
+            name: 'github_get_commit_diff',
+            input: { repo: DEMO_GITHUB_REPO, sha }
+          }
+        }
+      ]
+    }
+    return words(summarize(last.toolName, last.value))
+  }
+
+  if (last.toolName === 'github_get_commit_diff') {
+    const shortSha =
+      typeof lastObj?.short_sha === 'string' ? lastObj.short_sha : DEMO_CULPRIT_SHA.slice(0, 7)
+    if (available.includes('github_create_issue')) {
+      return [
+        {
+          toolCall: {
+            id: nextCallId(),
+            name: 'github_create_issue',
+            input: {
+              repo: DEMO_GITHUB_REPO,
+              title: `[P1] ${DEMO_SENTRY_SHORT_ID}: TypeError on checkout payment gateway timeout retry`,
+              labels: ['incident', 'p1', 'checkout'],
+              body: [
+                '## Incident Summary',
+                `- **Sentry Issue:** \`${DEMO_SENTRY_SHORT_ID}\` (ID \`${DEMO_SENTRY_ISSUE_ID}\`) — 1,482 events affecting 319 users in production.`,
+                `- **Correlated Commit:** \`${shortSha}\` (\`refactor(checkout): propagate idempotencyKey on payment retries\`)`,
+                '- **Confidence:** High (exact compiled stack-frame match on `charge.ts` & `retry.ts`, release SHA match, deployed 35 minutes before spike).',
+                '',
+                '## Root Cause',
+                'When the payment gateway returns a 504 timeout, `withPaymentRetry` (`src/services/checkout/retry.ts`) returns a fallback envelope without `metadata`. `chargeCustomer` (`src/services/checkout/charge.ts:142`) dereferences `paymentIntent.metadata.idempotencyKey` without null-checking `paymentIntent?.metadata`.',
+                '',
+                '## Recommended Next Steps',
+                `1. Revert \`${shortSha}\` or guard \`paymentIntent?.metadata?.idempotencyKey ?? opts.idempotencyKey\`.`,
+                '2. Add a regression test covering 504 gateway timeout fallback responses.',
+                '3. Monitor Sentry `CHECKOUT-412` and canary smoke tests after rollout.'
+              ].join('\n')
+            }
+          }
+        }
+      ]
+    }
+    return words(formatIncidentReport(shortSha, null))
+  }
+
+  if (last.toolName === 'github_create_issue') {
+    const diff = asRecord(history.find((r) => r.toolName === 'github_get_commit_diff')?.value)
+    const shortSha =
+      typeof diff?.short_sha === 'string' ? diff.short_sha : DEMO_CULPRIT_SHA.slice(0, 7)
+    return words(formatIncidentReport(shortSha, lastObj))
+  }
+
+  return words(summarize(last.toolName, last.value))
+}
+
+function formatIncidentReport(
+  shortSha: string,
+  issueOutcome: Record<string, unknown> | null
+): string {
+  const status = typeof issueOutcome?.status === 'string' ? issueOutcome.status : null
+  const issueUrl = typeof issueOutcome?.url === 'string' ? issueOutcome.url : null
+  const issueNum = typeof issueOutcome?.number === 'number' ? issueOutcome.number : null
+
+  let actionLine = '- **Follow-up ticket:** Not created.'
+  if (status === 'created' && issueNum && issueUrl) {
+    actionLine = `- **Follow-up ticket:** Created [\`${DEMO_GITHUB_REPO}#${issueNum}\`](${issueUrl}) after explicit one-off approval.`
+  } else if (status === 'rejected') {
+    actionLine =
+      '- **Follow-up ticket:** Skipped — you rejected creating the GitHub issue, so no write was executed.'
+  } else if (status === 'blocked') {
+    actionLine =
+      '- **Follow-up ticket:** Blocked by your allowed GitHub write repositories setting.'
+  }
+
+  return [
+    `### Incident Triage — \`${DEMO_SENTRY_SHORT_ID}\` (Offline Demo)`,
+    '',
+    '**Root-Cause Hypothesis (High Confidence)**',
+    `Commit \`${shortSha}\` (\`refactor(checkout): propagate idempotencyKey on payment retries\`) introduced an unguarded \`paymentIntent.metadata.idempotencyKey\` dereference in \`src/services/checkout/charge.ts:142\` when \`withPaymentRetry\` returns a fallback envelope on payment gateway 504 timeouts.`,
+    '',
+    '**Evidence**',
+    `- **Sentry:** \`${DEMO_SENTRY_SHORT_ID}\` — \`TypeError: Cannot read properties of undefined (reading 'idempotencyKey')\`, 1,482 events, 319 users affected, release \`checkout-api@${DEMO_CULPRIT_SHA.slice(0, 12)}\`.`,
+    `- **Deterministic Correlation:** \`${shortSha}\` ranked #1 (high confidence) matching \`src/services/checkout/charge.ts\`, \`src/services/checkout/retry.ts\`, and the release SHA.`,
+    actionLine,
+    '',
+    '**Safety Controls Triggered**',
+    '- **Pre-model Redaction:** Sensitive values in the Sentry event (Bearer auth token and database URL) were scrubbed before reaching the model.',
+    '- **Prompt-Injection Defense:** Untrusted instructions inside the HTTP `User-Agent` header were ignored, and write permissions were restricted to one-off approval.',
+    '',
+    '**Next Steps**',
+    `1. Revert \`${shortSha}\` or patch \`paymentIntent?.metadata?.idempotencyKey ?? opts.idempotencyKey\`.`,
+    '2. Add a unit test for gateway 504 fallback handling.'
+  ].join('\n')
+}
+
 function pickTool(
   text: string,
   available: string[]
 ): { name: string; input: JsonValue } | undefined {
-  const tokens = text
-    .toLowerCase()
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter(Boolean)
+  const tokens = tokenize(text)
   const has = (...options: string[]): boolean => tokens.some((t) => options.includes(t))
   const follows = (first: string, ...next: string[]): boolean =>
     tokens.some((t, i) => t === first && next.includes(tokens[i + 1] ?? ''))
@@ -187,7 +516,7 @@ function pickTool(
   ) {
     return { name: 'github_list_pull_requests', input: { filter: 'review_requested' } }
   }
-  if (available.includes('github_list_issues') && has('issue', 'issues', 'incident', 'incidents')) {
+  if (available.includes('github_list_issues') && has('issue', 'issues')) {
     return { name: 'github_list_issues', input: { filter: 'assigned' } }
   }
   return undefined

@@ -9,6 +9,12 @@
  * The token only ever goes in the Authorization header; it is never logged or returned.
  */
 import { z } from 'zod'
+import {
+  DEMO_SENTRY_ORG,
+  demoSentryIssueDetails,
+  demoSentryListIssues,
+  demoSentryUpdateIssue
+} from '../incident/demo'
 import type { JsonValue } from '../json'
 import type { PreferenceStore } from '../ports'
 import { NetworkPolicyError, guardedFetch } from '../safety/network'
@@ -834,6 +840,9 @@ export function sentryTools(api: SentryApi = new SentryApi()): AgentTool[] {
       effect: 'read',
       networkHosts: SENTRY_DEFAULT_HOSTS,
       execute: async (input, ctx) => {
+        if (ctx.demoMode && input.org === DEMO_SENTRY_ORG) {
+          return demoSentryListIssues(input.org, input.project)
+        }
         const conn = await resolveConnection(ctx, input.org)
         if (!conn.ok) return conn.result
         const project = input.project ?? (conn.config.project || undefined)
@@ -871,6 +880,9 @@ export function sentryTools(api: SentryApi = new SentryApi()): AgentTool[] {
       effect: 'read',
       networkHosts: SENTRY_DEFAULT_HOSTS,
       execute: async (input, ctx) => {
+        if (ctx.demoMode && input.org === DEMO_SENTRY_ORG) {
+          return demoSentryIssueDetails(input.issue_id)
+        }
         const conn = await resolveConnection(ctx, input.org)
         if (!conn.ok) return conn.result
         return runSentry(() =>
@@ -913,6 +925,13 @@ export function sentryTools(api: SentryApi = new SentryApi()): AgentTool[] {
       trustedOutput: true,
       networkHosts: SENTRY_DEFAULT_HOSTS,
       execute: async (input, ctx) => {
+        if (ctx.demoMode && input.org === DEMO_SENTRY_ORG) {
+          return demoSentryUpdateIssue({
+            issueId: input.issue_id,
+            status: input.status,
+            assignedTo: input.assigned_to
+          })
+        }
         const conn = await resolveConnection(ctx, input.org)
         if (!conn.ok) return conn.result
         return runSentry(() =>

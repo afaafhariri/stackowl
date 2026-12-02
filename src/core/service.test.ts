@@ -492,6 +492,13 @@ describe('AgentService', () => {
         networkHosts: ['sentry.io']
       })
     )
+    expect(settings.tools).toContainEqual(
+      expect.objectContaining({
+        name: 'correlate_stack_with_commits',
+        effect: 'read',
+        networkHosts: []
+      })
+    )
     expect(settings.sentryTokenSet).toBe(false)
     expect(settings.sentryHost).toBe('sentry.io')
     expect(JSON.stringify(settings)).not.toContain('super-secret')

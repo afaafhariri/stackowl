@@ -13,6 +13,14 @@
  * The token only ever goes in the Authorization header; it's never logged or returned.
  */
 import { z } from 'zod'
+import {
+  DEMO_GITHUB_REPO,
+  demoGithubCommitDiff,
+  demoGithubCreateIssue,
+  demoGithubPostComment,
+  demoGithubRecentCommits,
+  demoGithubWorkflowRuns
+} from '../incident/demo'
 import type { JsonValue } from '../json'
 import type { PreferenceStore } from '../ports'
 import { NetworkPolicyError, guardedFetch } from '../safety/network'
@@ -958,8 +966,11 @@ export function githubTools(api: GitHubApi = new GitHubApi()): AgentTool[] {
       }),
       effect: 'read',
       networkHosts: GITHUB_HOSTS,
-      execute: (input, ctx) =>
-        runGitHub(ctx, (token) =>
+      execute: async (input, ctx) => {
+        if (ctx.demoMode && input.repo.toLowerCase() === DEMO_GITHUB_REPO) {
+          return demoGithubRecentCommits(input.include_files)
+        }
+        return runGitHub(ctx, (token) =>
           api.listRecentCommits(
             token,
             {
@@ -973,6 +984,7 @@ export function githubTools(api: GitHubApi = new GitHubApi()): AgentTool[] {
             ctx.signal
           )
         )
+      }
     }),
     defineTool({
       name: 'github_get_commit_diff',
@@ -991,14 +1003,18 @@ export function githubTools(api: GitHubApi = new GitHubApi()): AgentTool[] {
       }),
       effect: 'read',
       networkHosts: GITHUB_HOSTS,
-      execute: (input, ctx) =>
-        runGitHub(ctx, (token) =>
+      execute: async (input, ctx) => {
+        if (ctx.demoMode && input.repo.toLowerCase() === DEMO_GITHUB_REPO) {
+          return demoGithubCommitDiff(input.sha)
+        }
+        return runGitHub(ctx, (token) =>
           api.getCommitDiff(
             token,
             { repo: input.repo, sha: input.sha, maxFiles: input.max_files },
             ctx.signal
           )
         )
+      }
     }),
     defineTool({
       name: 'github_list_workflow_runs',
@@ -1012,8 +1028,11 @@ export function githubTools(api: GitHubApi = new GitHubApi()): AgentTool[] {
       }),
       effect: 'read',
       networkHosts: GITHUB_HOSTS,
-      execute: (input, ctx) =>
-        runGitHub(ctx, (token) =>
+      execute: async (input, ctx) => {
+        if (ctx.demoMode && input.repo.toLowerCase() === DEMO_GITHUB_REPO) {
+          return demoGithubWorkflowRuns()
+        }
+        return runGitHub(ctx, (token) =>
           api.listWorkflowRuns(
             token,
             {
@@ -1025,6 +1044,7 @@ export function githubTools(api: GitHubApi = new GitHubApi()): AgentTool[] {
             ctx.signal
           )
         )
+      }
     }),
     defineTool({
       name: 'github_create_issue',
@@ -1050,6 +1070,9 @@ export function githubTools(api: GitHubApi = new GitHubApi()): AgentTool[] {
       execute: async (input, ctx) => {
         const blocked = await checkWriteAllowed(ctx, input.repo)
         if (blocked) return blocked
+        if (ctx.demoMode && input.repo.toLowerCase() === DEMO_GITHUB_REPO) {
+          return demoGithubCreateIssue(input.repo)
+        }
         return runGitHub(ctx, (token) =>
           api.createIssue(
             token,
@@ -1084,6 +1107,9 @@ export function githubTools(api: GitHubApi = new GitHubApi()): AgentTool[] {
       execute: async (input, ctx) => {
         const blocked = await checkWriteAllowed(ctx, input.repo)
         if (blocked) return blocked
+        if (ctx.demoMode && input.repo.toLowerCase() === DEMO_GITHUB_REPO) {
+          return demoGithubPostComment(input.repo, input.issue_number)
+        }
         return runGitHub(ctx, (token) =>
           api.postComment(
             token,

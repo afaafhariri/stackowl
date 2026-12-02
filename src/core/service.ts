@@ -607,6 +607,7 @@ export class AgentService {
           logger,
           approvals: this.approvals,
           task: new TaskSafety(),
+          demoMode: config.provider === 'mock',
           redact: (toolName, result) => {
             const redacted = redactor.json(result)
             if (redacted.hidden.length > 0) {

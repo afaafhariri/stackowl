@@ -1,7 +1,9 @@
+import { incidentTools } from '../incident/correlate'
 import type { ToolRegistry } from '../tools'
 import { GitHubApi, githubTools } from './github'
 import { SentryApi, sentryTools } from './sentry'
 
+export { correlateStackWithCommits, incidentTools } from '../incident/correlate'
 export {
   GITHUB_ALLOWED_WRITE_REPOS_KEY,
   GITHUB_TOKEN,
@@ -26,5 +28,5 @@ export function registerTools(
   github: GitHubApi = new GitHubApi(),
   sentry: SentryApi = new SentryApi()
 ): ToolRegistry {
-  return registry.register(...githubTools(github), ...sentryTools(sentry))
+  return registry.register(...githubTools(github), ...sentryTools(sentry), ...incidentTools())
 }

@@ -15,6 +15,8 @@ export interface ToolContext {
   preferences: PreferenceStore
   clock: Clock
   logger: Logger
+  /** True only when running with the offline `mock` provider; enables offline demo fixtures. */
+  demoMode?: boolean
 }
 
 export interface AgentTool<I extends z.ZodType = z.ZodType> {

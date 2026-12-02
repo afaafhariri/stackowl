@@ -70,6 +70,8 @@ export interface ToolRuntime {
   task?: TaskSafety
   /** Hides secrets in a tool's result before the model (or the UI) sees it. */
   redact?: (toolName: string, result: ToolResult) => ToolResult
+  /** True only when running with the offline `mock` provider; enables offline demo fixtures. */
+  demoMode?: boolean
 }
 
 export class ToolRegistry {
@@ -142,7 +144,8 @@ export class ToolRegistry {
       secrets: runtime.secrets,
       preferences: runtime.preferences ?? new MemoryPreferenceStore(),
       clock: runtime.clock,
-      logger: runtime.logger
+      logger: runtime.logger,
+      demoMode: runtime.demoMode
     }
     let result: ToolResult
     try {
