@@ -1,14 +1,15 @@
 import { TriangleAlert } from 'lucide-react'
-import { useEffect, useState } from 'react'
-import type { AgentApi, AgentInfo } from '../../shared/ipc-contract'
-import { AgentPanel } from './components/AgentPanel'
+import { useCallback, useEffect, useState } from 'react'
+import type { AgentApi, AgentInfo, PostmortemExportMode } from '../../shared/ipc-contract'
+import { AgentPanel, type ExportFeedback } from './components/AgentPanel'
 import { Chat } from './components/Chat'
 import { Incidents } from './components/Incidents'
 import { Rail, type View } from './components/Rail'
 import { Settings } from './components/Settings'
 import { isBusy } from './state/transcript'
-import { useChat } from './state/useChat'
 import { useActivity } from './state/useActivity'
+import { useChat } from './state/useChat'
+import { useInvestigations } from './state/useInvestigations'
 import { useSettings } from './state/useSettings'
 
 /** The mock ignores LLM_MODEL_ID, so it isn't shown for it. */
@@ -23,6 +24,7 @@ export default function App({ agent = window.agent }: { agent?: AgentApi }): Rea
   const chat = useChat(agent)
   const settings = useSettings(agent)
   const activity = useActivity(agent)
+  const investigations = useInvestigations(agent)
   const { stop, reset } = chat
 
   useEffect(() => {
@@ -50,21 +52,76 @@ export default function App({ agent = window.agent }: { agent?: AgentApi }): Rea
     void agent.info().then((result) => result.ok && setInfo(result.value))
   }, [agent])
 
-  // Keep today's token count current: it changes after every model step.
+  // Keep today's token count and saved investigations current after runs finish.
   const { refresh } = settings
+  const { refresh: refreshInvestigations } = investigations
   useEffect(
     () =>
       agent.onRunEvent(({ event }) => {
         if (event.type === 'usage' || event.type === 'done' || event.type === 'error') {
           void refresh()
         }
+        if (event.type === 'done') {
+          void refreshInvestigations()
+        }
       }),
-    [agent, refresh]
+    [agent, refresh, refreshInvestigations]
+  )
+
+  const handleSelectInvestigation = useCallback(
+    (id: string) => {
+      void agent.getInvestigation(id).then((result) => {
+        if (result.ok && result.value) {
+          chat.load(result.value)
+          setView('chat')
+        }
+      })
+    },
+    [agent, chat]
+  )
+
+  const handleDeleteInvestigation = useCallback(
+    (id: string) => {
+      void investigations.remove(id).then((removed) => {
+        if (removed && chat.conversationId === id) chat.reset()
+      })
+    },
+    [investigations, chat]
+  )
+
+  const handleExportPostmortem = useCallback(
+    async (mode: PostmortemExportMode): Promise<ExportFeedback> => {
+      if (!chat.conversationId) {
+        return { ok: false, message: 'No investigation to export.' }
+      }
+      const result = await agent.exportPostmortem(chat.conversationId, mode)
+      if (!result.ok) {
+        return { ok: false, message: result.error.message }
+      }
+      if (mode === 'markdown') {
+        try {
+          await navigator.clipboard?.writeText(result.value.markdown)
+          return { ok: true, message: `Copied ${result.value.filename}` }
+        } catch {
+          return { ok: false, message: 'Could not access clipboard.' }
+        }
+      }
+      return result.value.saved
+        ? { ok: true, message: `Saved ${result.value.filename}` }
+        : { ok: true, message: 'Export cancelled' }
+    },
+    [agent, chat.conversationId]
   )
 
   const configError = info?.configError ?? null
   const s = settings.settings
   const model = s ? modelLabel(s.llmProvider, s.llmModelId) : null
+  const canExport =
+    configError === null &&
+    chat.conversationId !== null &&
+    chat.transcript.messages.length > 0 &&
+    !isBusy(chat.transcript)
+
   return (
     <div className="flex h-full">
       <Rail
@@ -97,7 +154,14 @@ export default function App({ agent = window.agent }: { agent?: AgentApi }): Rea
             onOpenSettings={() => setView('settings')}
           />
         ) : view === 'chat' ? (
-          <Chat chat={chat} disabled={configError !== null} />
+          <Chat
+            chat={chat}
+            disabled={configError !== null}
+            investigations={investigations.items}
+            onSelectInvestigation={handleSelectInvestigation}
+            onDeleteInvestigation={handleDeleteInvestigation}
+            onNewInvestigation={() => chat.reset()}
+          />
         ) : (
           <Settings state={settings} version={info?.version ?? null} />
         )}
@@ -107,6 +171,8 @@ export default function App({ agent = window.agent }: { agent?: AgentApi }): Rea
         model={model}
         usage={s?.usage ?? null}
         activity={activity}
+        canExport={canExport}
+        onExportPostmortem={handleExportPostmortem}
       />
     </div>
   )

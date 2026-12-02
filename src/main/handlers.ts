@@ -3,10 +3,16 @@
  * be tested directly; `ipc.ts` registers them with `ipcMain`.
  */
 import { z } from 'zod'
-import { ServiceError, type AgentService } from '../core/service'
-import { Channels, type AgentInfo, type Result } from '../shared/ipc-contract'
+import { ServiceError, type AgentService, type PostmortemDocument } from '../core/service'
+import {
+  Channels,
+  type AgentInfo,
+  type PostmortemExportResult,
+  type Result
+} from '../shared/ipc-contract'
 
 const Id = z.string().min(1).max(128)
+const InvestigationId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/)
 const SecretName = z.enum(['gemini_api_key', 'github_token', 'sentry_token'])
 const ToolName = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/)
 const Decision = z.discriminatedUnion('approved', [
@@ -59,14 +65,32 @@ const schemas = {
       limit: z.number().int().min(1).max(25).optional()
     })
     .strict()
-    .optional()
+    .optional(),
+  [Channels.listInvestigations]: z
+    .object({ limit: z.number().int().min(1).max(100).optional() })
+    .strict()
+    .optional(),
+  [Channels.getInvestigation]: z.object({ id: InvestigationId }).strict(),
+  [Channels.deleteInvestigation]: z.object({ id: InvestigationId }).strict(),
+  [Channels.exportPostmortem]: z
+    .object({
+      conversationId: InvestigationId,
+      mode: z.enum(['save', 'markdown']).optional()
+    })
+    .strict()
 } as const
 
 export type Handler = (payload: unknown) => Promise<Result<unknown>>
 
+export interface HandlerOptions {
+  /** Optional host hook to show a Save dialog and write the postmortem `.md` file to disk. */
+  savePostmortem?: (doc: PostmortemDocument) => Promise<{ saved: boolean; filePath?: string }>
+}
+
 export function createHandlers(
   service: AgentService | null,
-  info: AgentInfo
+  info: AgentInfo,
+  options: HandlerOptions = {}
 ): Record<string, Handler> {
   const handle =
     <S extends z.ZodType>(
@@ -131,6 +155,30 @@ export function createHandlers(
     ),
     [Channels.listIncidents]: handle(schemas[Channels.listIncidents], (options, s) =>
       s.listIncidents(options)
+    ),
+    [Channels.listInvestigations]: handle(schemas[Channels.listInvestigations], (input, s) =>
+      s.listInvestigations(input?.limit)
+    ),
+    [Channels.getInvestigation]: handle(schemas[Channels.getInvestigation], ({ id }, s) =>
+      s.getInvestigation(id)
+    ),
+    [Channels.deleteInvestigation]: handle(schemas[Channels.deleteInvestigation], ({ id }, s) =>
+      s.deleteInvestigation(id)
+    ),
+    [Channels.exportPostmortem]: handle(
+      schemas[Channels.exportPostmortem],
+      async ({ conversationId, mode }, s): Promise<PostmortemExportResult> => {
+        const doc = await s.exportPostmortem(conversationId)
+        if ((mode ?? 'save') === 'save' && options.savePostmortem) {
+          const outcome = await options.savePostmortem(doc)
+          return {
+            ...doc,
+            saved: outcome.saved,
+            ...(outcome.filePath ? { filePath: outcome.filePath } : {})
+          }
+        }
+        return { ...doc, saved: false }
+      }
     )
   }
 }

@@ -6,7 +6,11 @@ import type {
   Decision,
   IncidentList,
   IncidentListQuery,
+  InvestigationDetail,
+  InvestigationSummary,
   ModelList,
+  PostmortemExportMode,
+  PostmortemExportResult,
   Provider,
   Result,
   RunEvent,
@@ -223,9 +227,70 @@ export class FakeAgent implements AgentApi {
     this.always.delete(toolName)
     return ok(null)
   }
+  /** Saved investigations keyed by id, returned by `listInvestigations` / `getInvestigation`. */
+  investigations: InvestigationDetail[] = []
+  /** Optional override returned by `exportPostmortem`. */
+  postmortemResult: PostmortemExportResult | null = null
+  /** Next `exportPostmortem` error message, if set. */
+  rejectPostmortem: string | null = null
+
   listIncidents(options?: IncidentListQuery): Promise<Result<IncidentList>> {
     this.calls.push(['listIncidents', options])
     return ok(this.incidentsResult)
+  }
+  listInvestigations(limit?: number): Promise<Result<InvestigationSummary[]>> {
+    const sorted = [...this.investigations]
+      .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+      .slice(0, limit ?? 50)
+      .map((item) => {
+        const summary: InvestigationSummary = {
+          id: item.id,
+          title: item.title,
+          createdAt: item.createdAt,
+          updatedAt: item.updatedAt,
+          sentryIssue: item.sentryIssue,
+          repo: item.repo,
+          model: item.model,
+          redactedCount: item.redactedCount,
+          redactedLabels: [...item.redactedLabels],
+          untrustedSources: [...item.untrustedSources],
+          messageCount: item.messageCount
+        }
+        return summary
+      })
+    return ok(sorted)
+  }
+  getInvestigation(id: string): Promise<Result<InvestigationDetail | null>> {
+    this.calls.push(['getInvestigation', id])
+    const found = this.investigations.find((item) => item.id === id) ?? null
+    return ok(found)
+  }
+  deleteInvestigation(id: string): Promise<Result<null>> {
+    this.calls.push(['deleteInvestigation', id])
+    this.investigations = this.investigations.filter((item) => item.id !== id)
+    return ok(null)
+  }
+  exportPostmortem(
+    conversationId: string,
+    mode?: PostmortemExportMode
+  ): Promise<Result<PostmortemExportResult>> {
+    this.calls.push(['exportPostmortem', conversationId, mode])
+    if (this.rejectPostmortem) {
+      const message = this.rejectPostmortem
+      this.rejectPostmortem = null
+      return Promise.resolve({ ok: false, error: { code: 'invalid_input', message } })
+    }
+    if (this.postmortemResult) return ok(this.postmortemResult)
+    const found = this.investigations.find((item) => item.id === conversationId)
+    const title = found?.title ?? 'Incident Triage'
+    return ok({
+      investigationId: conversationId,
+      title,
+      filename: `postmortem-2026-12-02-${conversationId}.md`,
+      markdown: `# Incident Postmortem: ${title}\n\n## Audit Timeline\n`,
+      saved: (mode ?? 'save') === 'save',
+      filePath: (mode ?? 'save') === 'save' ? `/tmp/postmortem-${conversationId}.md` : undefined
+    })
   }
   onRunEvent(listener: (params: RunEventParams) => void): () => void {
     this.listeners.add(listener)

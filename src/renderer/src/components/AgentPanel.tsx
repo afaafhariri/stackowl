@@ -1,8 +1,19 @@
-import { Activity } from 'lucide-react'
-import type { ActivityEntry, ActivityTone, UsageToday } from '../../../shared/ipc-contract'
+import { Activity, Copy, FileDown } from 'lucide-react'
+import { useState } from 'react'
+import type {
+  ActivityEntry,
+  ActivityTone,
+  PostmortemExportMode,
+  UsageToday
+} from '../../../shared/ipc-contract'
 import { agentStatus, type AgentStatus } from '../state/activity'
 import type { Transcript } from '../state/transcript'
 import { groupByDay } from '../state/useActivity'
+
+export interface ExportFeedback {
+  ok: boolean
+  message: string
+}
 
 type Tone = ActivityTone
 
@@ -29,20 +40,39 @@ function describe(status: AgentStatus): { tone: Tone; text: string; tool?: strin
   }
 }
 
-/** Right-hand panel: what the agent is doing now, today's tokens, and the saved activity log. */
+/** Right-hand panel: what the agent is doing now, today's tokens, postmortem export, and the saved activity log. */
 export function AgentPanel({
   transcript,
   model,
   usage,
-  activity
+  activity,
+  canExport = false,
+  onExportPostmortem
 }: {
   transcript: Transcript
   model: string | null
   usage: UsageToday | null
   activity: ActivityEntry[]
+  canExport?: boolean
+  onExportPostmortem?: (mode: PostmortemExportMode) => Promise<ExportFeedback>
 }): React.JSX.Element {
   const status = describe(agentStatus(transcript))
   const days = groupByDay(activity)
+  const [exporting, setExporting] = useState(false)
+  const [feedback, setFeedback] = useState<ExportFeedback | null>(null)
+
+  const handleExport = async (mode: PostmortemExportMode): Promise<void> => {
+    if (!onExportPostmortem || !canExport || exporting) return
+    setExporting(true)
+    setFeedback(null)
+    try {
+      const outcome = await onExportPostmortem(mode)
+      setFeedback(outcome)
+    } finally {
+      setExporting(false)
+    }
+  }
+
   return (
     <aside
       className="hidden w-72 shrink-0 flex-col border-l border-line bg-panel lg:flex"
@@ -63,6 +93,45 @@ export function AgentPanel({
         </div>
         {model && <div className="mt-1 truncate font-mono text-xs text-muted">{model}</div>}
         {usage && <UsageMeter usage={usage} />}
+        {onExportPostmortem && (
+          <div className="mt-3 pt-3 border-t border-line">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={!canExport || exporting}
+                onClick={() => void handleExport('save')}
+                title={
+                  canExport
+                    ? 'Save a Markdown postmortem with the audit timeline'
+                    : 'Run or open an investigation first'
+                }
+                className="btn-secondary flex flex-1 items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs"
+              >
+                <FileDown className="size-3.5 shrink-0" aria-hidden />
+                {exporting ? 'Exporting…' : 'Export Postmortem'}
+              </button>
+              <button
+                type="button"
+                aria-label="Copy postmortem markdown"
+                title="Copy Markdown postmortem to clipboard"
+                disabled={!canExport || exporting}
+                onClick={() => void handleExport('markdown')}
+                className="btn-secondary flex items-center justify-center px-2 py-1.5 text-xs"
+              >
+                <Copy className="size-3.5" aria-hidden />
+              </button>
+            </div>
+            {feedback && (
+              <p
+                role="status"
+                className={`mt-1.5 truncate text-xs ${feedback.ok ? 'text-ok' : 'text-danger'}`}
+                title={feedback.message}
+              >
+                {feedback.message}
+              </p>
+            )}
+          </div>
+        )}
       </div>
       <div className="flex items-center gap-2 px-4 pt-4 pb-1 text-xs font-medium tracking-wide text-muted uppercase">
         <Activity className="size-3.5" aria-hidden />

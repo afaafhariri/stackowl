@@ -7,7 +7,10 @@ import type {
   Decision,
   IncidentList,
   IncidentListQuery,
+  InvestigationDetail,
+  InvestigationSummary,
   ModelList,
+  PostmortemDocument,
   Provider,
   RunEventParams,
   SecretName,
@@ -24,9 +27,14 @@ export type {
   IncidentList,
   IncidentListQuery,
   IncidentSummary,
+  InvestigationDetail,
+  InvestigationSummary,
   ModelList,
   ModelOption,
+  PostmortemDocument,
   Provider,
+  RestoredMessage,
+  RestoredToolCall,
   RunEvent,
   RunEventParams,
   SecretName,
@@ -37,6 +45,15 @@ export type {
   ToolInfo,
   UsageToday
 } from '../core/service'
+
+export type PostmortemExportMode = 'save' | 'markdown'
+
+export interface PostmortemExportResult extends PostmortemDocument {
+  /** True when saved to disk via the native Save dialog. */
+  saved: boolean
+  /** Chosen destination path when `saved` is true. */
+  filePath?: string
+}
 
 export const Channels = {
   info: 'agent:info',
@@ -52,6 +69,10 @@ export const Channels = {
   setSentryConfig: 'agent:set-sentry-config',
   setGithubAllowedWriteRepos: 'agent:set-github-allowed-write-repos',
   listIncidents: 'agent:list-incidents',
+  listInvestigations: 'agent:list-investigations',
+  getInvestigation: 'agent:get-investigation',
+  deleteInvestigation: 'agent:delete-investigation',
+  exportPostmortem: 'agent:export-postmortem',
   activity: 'agent:activity',
   setModel: 'agent:set-model',
   listModels: 'agent:list-models',
@@ -94,6 +115,17 @@ export interface AgentApi {
   setGithubAllowedWriteRepos(repos: string[]): Promise<Result<null>>
   /** Active Sentry incidents for the Incidents Queue (or offline demo issues in mock mode). */
   listIncidents(options?: IncidentListQuery): Promise<Result<IncidentList>>
+  /** Saved investigations, newest first. */
+  listInvestigations(limit?: number): Promise<Result<InvestigationSummary[]>>
+  /** Loads one saved investigation and its restored chat messages. */
+  getInvestigation(id: string): Promise<Result<InvestigationDetail | null>>
+  /** Deletes a saved investigation (fails if a run is active in it). */
+  deleteInvestigation(id: string): Promise<Result<null>>
+  /** Builds (and optionally saves via native dialog) a Markdown postmortem for an investigation. */
+  exportPostmortem(
+    conversationId: string,
+    mode?: PostmortemExportMode
+  ): Promise<Result<PostmortemExportResult>>
   /** The activity log, newest first. */
   activity(): Promise<Result<ActivityEntry[]>>
   /** Switches provider and model for the next message. `modelId` is ignored for `mock`. */

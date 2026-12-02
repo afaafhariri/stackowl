@@ -24,6 +24,15 @@ const agent: AgentApi = {
   setGithubAllowedWriteRepos: (repos) =>
     ipcRenderer.invoke(Channels.setGithubAllowedWriteRepos, { repos }),
   listIncidents: (options) => ipcRenderer.invoke(Channels.listIncidents, options),
+  listInvestigations: (limit) =>
+    ipcRenderer.invoke(Channels.listInvestigations, limit === undefined ? undefined : { limit }),
+  getInvestigation: (id) => ipcRenderer.invoke(Channels.getInvestigation, { id }),
+  deleteInvestigation: (id) => ipcRenderer.invoke(Channels.deleteInvestigation, { id }),
+  exportPostmortem: (conversationId, mode) =>
+    ipcRenderer.invoke(Channels.exportPostmortem, {
+      conversationId,
+      ...(mode ? { mode } : {})
+    }),
   activity: () => ipcRenderer.invoke(Channels.activity),
   setModel: (provider, modelId) => ipcRenderer.invoke(Channels.setModel, { provider, modelId }),
   listModels: (provider) => ipcRenderer.invoke(Channels.listModels, { provider }),

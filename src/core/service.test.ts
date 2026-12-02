@@ -6,7 +6,7 @@ import { GitHubApi } from './integrations/github'
 import { SentryApi } from './integrations/sentry'
 import { ModelError } from './llm/errors'
 import { MockModel, type Turn } from './llm/mock'
-import { MemorySecretStore, silentLogger } from './ports'
+import { MemoryInvestigationStore, MemorySecretStore, silentLogger } from './ports'
 import { AgentService, ServiceError, type RunEvent, type RunEventParams } from './service'
 import { fixedClock } from './testing'
 import { defineTool, ToolRegistry } from './tools'
@@ -721,5 +721,110 @@ describe('AgentService', () => {
       toolCallId: 'call-redact-1',
       hidden: ['auth token']
     })
+  })
+
+  it('persists investigations across service restarts, hydrates history, and exports postmortems', async () => {
+    const investigations = new MemoryInvestigationStore()
+    const registry = new ToolRegistry().register(
+      defineTool({
+        name: 'sentry_get_issue_details',
+        description: 'Reads Sentry details.',
+        inputSchema: z.object({ issue_id: z.string() }),
+        effect: 'read',
+        execute: async () => ({
+          issue: { short_id: 'CHECKOUT-412' },
+          header: `Bearer ${'t'.repeat(30)}`
+        })
+      })
+    )
+    const model1 = MockModel.scripted([
+      [{ toolCall: { id: 'c1', name: 'sentry_get_issue_details', input: { issue_id: '904218' } } }],
+      [{ text: 'Root cause identified in acme-shop/checkout-api.' }]
+    ])
+
+    const service1 = new AgentService({
+      config: { provider: 'mock' },
+      registry,
+      secrets: new MemorySecretStore(),
+      investigations,
+      clock: fixedClock,
+      logger: silentLogger,
+      model: model1,
+      onEvent: () => {}
+    })
+
+    const run1Done = new Promise<void>((resolve) => {
+      const done = service1.startRun(
+        'inv-persist',
+        'Investigate CHECKOUT-412 in acme-shop/checkout-api'
+      )
+      const check = setInterval(async () => {
+        if ((await investigations.get('inv-persist')) !== undefined) {
+          clearInterval(check)
+          resolve()
+        }
+      }, 10)
+      expect(done).toBeTruthy()
+    })
+    await run1Done
+
+    // Simulate app restart with a fresh AgentService backed by the same InvestigationStore.
+    const model2 = MockModel.scripted([[{ text: 'Follow-up confirmed.' }]])
+    const service2 = new AgentService({
+      config: { provider: 'mock' },
+      registry,
+      secrets: new MemorySecretStore(),
+      investigations,
+      clock: fixedClock,
+      logger: silentLogger,
+      model: model2,
+      onEvent: () => {}
+    })
+
+    const list = await service2.listInvestigations()
+    expect(list).toHaveLength(1)
+    expect(list[0]).toMatchObject({
+      id: 'inv-persist',
+      sentryIssue: 'CHECKOUT-412',
+      repo: 'acme-shop/checkout-api',
+      redactedCount: 1,
+      redactedLabels: ['auth token'],
+      untrustedSources: ['sentry_get_issue_details']
+    })
+
+    const detail = await service2.getInvestigation('inv-persist')
+    expect(detail?.messages).toHaveLength(2)
+    expect(detail?.messages[1]?.tools[0]?.name).toBe('sentry_get_issue_details')
+    expect(JSON.stringify(detail)).not.toContain('t'.repeat(30))
+
+    // Follow-up turn receives prior hydrated history.
+    await new Promise<void>((resolve) => {
+      const events: RunEvent[] = []
+      const s = new AgentService({
+        config: { provider: 'mock' },
+        registry,
+        secrets: new MemorySecretStore(),
+        investigations,
+        clock: fixedClock,
+        logger: silentLogger,
+        model: model2,
+        onEvent: ({ event }) => {
+          events.push(event)
+          if (event.type === 'done') resolve()
+        }
+      })
+      s.startRun('inv-persist', 'What next?')
+    })
+    expect(model2.requests[0]?.prompt.length).toBeGreaterThan(2)
+
+    const postmortem = await service1.exportPostmortem('inv-persist')
+    expect(postmortem.filename).toContain('checkout-412.md')
+    expect(postmortem.markdown).toContain('CHECKOUT-412')
+    expect(postmortem.markdown).toContain('Scrubbed **1** sensitive item')
+    expect(postmortem.markdown).toContain('Hid sensitive data from the model')
+    expect(postmortem.markdown).not.toContain('t'.repeat(30))
+
+    await service2.deleteInvestigation('inv-persist')
+    expect(await service2.listInvestigations()).toEqual([])
   })
 })

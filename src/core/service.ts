@@ -15,8 +15,15 @@ import {
 import { RunCancelledError, runAgent, type AgentEvent } from './agent/loop'
 import { DEMO_SENTRY_ORG, DEMO_SENTRY_PROJECT, demoIncidentSummaries } from './incident/demo'
 import {
+  buildPostmortem,
+  extractInvestigationTranscript,
+  type PostmortemDocument,
+  type RestoredMessage
+} from './incident/postmortem'
+import {
   GITHUB_ALLOWED_WRITE_REPOS_KEY,
   GITHUB_TOKEN,
+  isValidRepo,
   readAllowedWriteRepos,
   validateAllowedWriteRepos
 } from './integrations/github'
@@ -54,19 +61,32 @@ import {
   type UsageToday
 } from './safety/usage'
 import {
+  INVESTIGATION_ID_PATTERN,
+  MemoryInvestigationStore,
   MemoryPreferenceStore,
+  summarizeInvestigation,
   type ApprovalScope,
   type Clock,
   type Confirmation,
   type ConfirmationRequest,
   type Decision,
+  type InvestigationRecord,
+  type InvestigationStore,
+  type InvestigationSummary,
   type Logger,
   type PreferenceStore,
   type SecretStore
 } from './ports'
 import { ApprovalPolicy, TaskSafety, type ToolEffect, type ToolRegistry } from './tools'
 
-export type { ApprovalScope, Decision } from './ports'
+export type { ApprovalScope, Decision, InvestigationSummary } from './ports'
+export type { PostmortemDocument, RestoredMessage, RestoredToolCall } from './incident/postmortem'
+
+export interface InvestigationDetail extends InvestigationSummary {
+  messages: RestoredMessage[]
+}
+
+export const MAX_INVESTIGATIONS_LIST = 100
 
 export const MAX_TEXT_CHARS = 32_000
 export const MAX_ID_CHARS = 128
@@ -211,6 +231,8 @@ export interface ServiceDeps {
   preferences?: PreferenceStore
   /** Where the activity log is kept. In memory if not given. */
   activity?: ActivityStore
+  /** Where investigations (history + triage metadata) are kept. In memory if not given. */
+  investigations?: InvestigationStore
   /** Told about each new activity entry, e.g. to update the window. */
   onActivity?: (entry: ActivityEntry) => void
   /** Tests can replace the network for model lists; normally it's the guarded fetch. */
@@ -235,6 +257,7 @@ export class AgentService {
   private readonly approvals: ApprovalPolicy
   private readonly usage: UsageMeter
   private readonly activityStore: ActivityStore
+  private readonly investigationStore: InvestigationStore
   private readonly preferences: PreferenceStore
   private readonly sentryApi: SentryApi
   private readonly modelLists = new Map<'gemini', { at: number; list: ModelList }>()
@@ -247,6 +270,7 @@ export class AgentService {
     this.approvals = new ApprovalPolicy(preferences)
     this.usage = new UsageMeter(preferences, deps.clock)
     this.activityStore = deps.activity ?? new MemoryActivityStore()
+    this.investigationStore = deps.investigations ?? new MemoryInvestigationStore()
   }
 
   /** The model to use now: the user's choice in Settings, else the .env default. */
@@ -403,14 +427,77 @@ export class AgentService {
     return this.activityStore.recent(Math.min(Math.max(1, limit), MAX_ACTIVITY_ENTRIES))
   }
 
+  /** Saved investigations, newest (`updatedAt`) first. */
+  listInvestigations(limit = 50): Promise<InvestigationSummary[]> {
+    return this.investigationStore.list(Math.min(Math.max(1, limit), MAX_INVESTIGATIONS_LIST))
+  }
+
+  /** Loads one saved investigation (metadata + UI-ready transcript), or null if not found. */
+  async getInvestigation(id: string): Promise<InvestigationDetail | null> {
+    if (!INVESTIGATION_ID_PATTERN.test(id)) {
+      throw new ServiceError('invalid_input', 'Invalid investigation id')
+    }
+    const record = await this.investigationStore.get(id)
+    if (!record) return null
+    if (!this.conversations.has(id)) {
+      this.conversations.set(id, [...record.messages])
+    }
+    return {
+      ...summarizeInvestigation(record),
+      messages: extractInvestigationTranscript(record.messages)
+    }
+  }
+
+  /** Removes a saved investigation. Refuses while a run is active in it. */
+  async deleteInvestigation(id: string): Promise<void> {
+    if (!INVESTIGATION_ID_PATTERN.test(id)) {
+      throw new ServiceError('invalid_input', 'Invalid investigation id')
+    }
+    for (const run of this.runs.values()) {
+      if (run.conversationId === id) {
+        throw new ServiceError(
+          'conversation_busy',
+          'Stop the active run before deleting this investigation'
+        )
+      }
+    }
+    const existing = await this.investigationStore.get(id)
+    this.conversations.delete(id)
+    await this.investigationStore.delete(id)
+    if (existing) {
+      this.record('neutral', 'Deleted investigation', existing.title)
+    }
+  }
+
+  /** Builds a Markdown postmortem for a saved investigation, including its audit timeline. */
+  async exportPostmortem(conversationId: string): Promise<PostmortemDocument> {
+    if (!INVESTIGATION_ID_PATTERN.test(conversationId)) {
+      throw new ServiceError('invalid_input', 'Invalid investigation id')
+    }
+    const record = await this.investigationStore.get(conversationId)
+    if (!record) {
+      throw new ServiceError('invalid_input', 'No saved investigation found to export.')
+    }
+    const entries = await this.activityStore.recent(MAX_ACTIVITY_ENTRIES)
+    const doc = buildPostmortem(record, entries, this.deps.clock.now())
+    this.record('neutral', 'Exported postmortem', doc.filename, conversationId)
+    return doc
+  }
+
   /** Adds an entry. Failures are logged; they never break the action being recorded. */
-  private record(tone: ActivityTone, label: string, detail?: string): void {
+  private record(
+    tone: ActivityTone,
+    label: string,
+    detail?: string,
+    investigationId?: string
+  ): void {
     const entry: ActivityEntry = {
       id: crypto.randomUUID(),
       at: this.deps.clock.now().toISOString(),
       tone,
       label,
-      ...(detail ? { detail: clipDetail(detail) } : {})
+      ...(detail ? { detail: clipDetail(detail) } : {}),
+      ...(investigationId ? { investigationId } : {})
     }
     this.activityStore.append(entry).then(
       () => this.deps.onActivity?.(entry),
@@ -422,7 +509,7 @@ export class AgentService {
   }
 
   /** The log entry for a run event, if it is worth keeping. */
-  private recordEvent(event: RunEvent): void {
+  private recordEvent(event: RunEvent, investigationId?: string): void {
     switch (event.type) {
       case 'tool_result': {
         const result = event.result
@@ -431,8 +518,8 @@ export class AgentService {
           result !== null &&
           !Array.isArray(result) &&
           result['status'] === 'rejected'
-        if (rejected) this.record('neutral', 'Rejected', event.toolName)
-        else this.record('ok', 'Used a tool', event.toolName)
+        if (rejected) this.record('neutral', 'Rejected', event.toolName, investigationId)
+        else this.record('ok', 'Used a tool', event.toolName, investigationId)
         break
       }
       case 'auto_approved':
@@ -441,24 +528,28 @@ export class AgentService {
           event.scope === 'always'
             ? 'Ran without asking (always allowed)'
             : 'Ran without asking (allowed for this task)',
-          event.toolName
+          event.toolName,
+          investigationId
         )
         break
       case 'redacted':
         this.record(
           'neutral',
           'Hid sensitive data from the model',
-          `${event.hidden.join(', ')} in ${event.source === 'message' ? 'your message' : (event.toolName ?? 'a tool result')}`
+          `${event.hidden.join(', ')} in ${event.source === 'message' ? 'your message' : (event.toolName ?? 'a tool result')}`,
+          investigationId
         )
         break
       case 'done':
-        if (event.reason === 'stop') this.record('ok', 'Replied')
-        else if (event.reason === 'cancelled') this.record('neutral', 'Stopped')
-        else if (event.reason === 'max_steps') this.record('warn', 'Stopped at the step limit')
-        else this.record('warn', "Stopped at today's token limit")
+        if (event.reason === 'stop') this.record('ok', 'Replied', undefined, investigationId)
+        else if (event.reason === 'cancelled')
+          this.record('neutral', 'Stopped', undefined, investigationId)
+        else if (event.reason === 'max_steps')
+          this.record('warn', 'Stopped at the step limit', undefined, investigationId)
+        else this.record('warn', "Stopped at today's token limit", undefined, investigationId)
         break
       case 'error':
-        this.record('danger', 'Failed', event.message)
+        this.record('danger', 'Failed', event.message, investigationId)
         break
       default:
         break
@@ -594,7 +685,11 @@ export class AgentService {
 
   /** Starts a run and returns its id. Events follow through `onEvent`. */
   startRun(conversationId: string, text: string): string {
-    if (conversationId.length === 0 || conversationId.length > MAX_ID_CHARS) {
+    if (
+      conversationId.length === 0 ||
+      conversationId.length > MAX_ID_CHARS ||
+      !INVESTIGATION_ID_PATTERN.test(conversationId)
+    ) {
       throw new ServiceError('invalid_input', 'Invalid conversation id')
     }
     if (text.length === 0 || text.length > MAX_TEXT_CHARS) {
@@ -608,11 +703,11 @@ export class AgentService {
 
     const runId = (this.deps.newId ?? (() => crypto.randomUUID()))()
     const controller = new AbortController()
-    const confirmation = new ChannelConfirmation((event) => this.emit(runId, event))
+    const confirmation = new ChannelConfirmation((event) => this.emit(runId, event, conversationId))
     this.runs.set(runId, { conversationId, controller, confirmation })
     void this.run(runId, conversationId, text, controller.signal, confirmation).then((terminal) => {
       this.runs.delete(runId)
-      this.emit(runId, terminal)
+      this.emit(runId, terminal, conversationId)
     })
     return runId
   }
@@ -634,7 +729,7 @@ export class AgentService {
     if (decision.approved) {
       const scope = decision.scope ?? 'once'
       const how = { once: 'once', task: 'for this task', always: 'always' }[scope]
-      this.record('accent', `Approved ${how}`, toolName)
+      this.record('accent', `Approved ${how}`, toolName, run.conversationId)
     }
   }
 
@@ -643,9 +738,9 @@ export class AgentService {
     for (const run of this.runs.values()) run.controller.abort()
   }
 
-  private emit(runId: string, event: RunEvent): void {
+  private emit(runId: string, event: RunEvent, investigationId?: string): void {
     this.deps.onEvent({ runId, event })
-    this.recordEvent(event)
+    this.recordEvent(event, investigationId)
   }
 
   private async run(
@@ -656,9 +751,38 @@ export class AgentService {
     confirmation: Confirmation
   ): Promise<RunEvent> {
     const { registry, secrets, clock, logger } = this.deps
-    const history = this.conversations.get(conversationId) ?? []
-    this.conversations.set(conversationId, history)
-    const emit = (event: RunEvent): void => this.emit(runId, event)
+    const existingRecord = await this.investigationStore.get(conversationId)
+    let history = this.conversations.get(conversationId)
+    if (!history) {
+      history = existingRecord ? [...existingRecord.messages] : []
+      this.conversations.set(conversationId, history)
+    }
+
+    let runRedactedCount = 0
+    const runRedactedLabels = new Set<string>()
+    let detectedSentryIssue: string | null = existingRecord?.sentryIssue ?? null
+    let detectedRepo: string | null = existingRecord?.repo ?? null
+
+    const emit = (event: RunEvent): void => {
+      if (event.type === 'redacted') {
+        runRedactedCount += event.hidden.length
+        for (const label of event.hidden) runRedactedLabels.add(label)
+      } else if (event.type === 'tool_call') {
+        const meta = extractMetadataFromToolCall(event.toolName, event.input)
+        if (meta.sentryIssue) {
+          detectedSentryIssue = preferSentryIssue(meta.sentryIssue, detectedSentryIssue)
+        }
+        if (meta.repo) detectedRepo = meta.repo
+      } else if (event.type === 'tool_result') {
+        const meta = extractMetadataFromToolResult(event.toolName, event.result)
+        if (meta.sentryIssue) {
+          detectedSentryIssue = preferSentryIssue(meta.sentryIssue, detectedSentryIssue)
+        }
+        if (meta.repo) detectedRepo = meta.repo
+      }
+      this.emit(runId, event, conversationId)
+    }
+
     try {
       // Built per run, so a key or PII setting changed a moment ago is picked up too.
       const redactor = await Redactor.fromStore(
@@ -670,7 +794,12 @@ export class AgentService {
         { maskPii: await this.piiMasking() }
       )
       const message = redactor.text(text)
-      this.record('neutral', 'You asked', message.text)
+      const promptSentry = extractSentryIssueFromText(message.text)
+      if (promptSentry) detectedSentryIssue = preferSentryIssue(promptSentry, detectedSentryIssue)
+      const promptRepo = extractRepoFromText(message.text)
+      if (promptRepo && !detectedRepo) detectedRepo = promptRepo
+
+      this.record('neutral', 'You asked', message.text, conversationId)
       if (message.hidden.length > 0) {
         emit({ type: 'redacted', source: 'message', hidden: message.hidden })
       }
@@ -687,6 +816,7 @@ export class AgentService {
       const config = await this.modelConfig()
       this.model ??= await createModel(config, secrets)
       if (signal.aborted) return { type: 'done', reason: 'cancelled' }
+      const task = new TaskSafety()
       const reason = await runAgent({
         model: this.model,
         modelId: config.modelId ?? 'mock',
@@ -700,7 +830,7 @@ export class AgentService {
           clock,
           logger,
           approvals: this.approvals,
-          task: new TaskSafety(),
+          task,
           demoMode: config.provider === 'mock',
           redact: (toolName, result, toolCallId) => {
             const redacted = redactor.json(result)
@@ -720,9 +850,39 @@ export class AgentService {
         signal,
         tokenBudget: remaining ?? undefined,
         onUsage: async (tokens) => emit({ type: 'usage', ...(await this.usage.add(tokens)) }),
-        onEvent: (event: AgentEvent) => this.emit(runId, event)
+        onEvent: (event: AgentEvent) => emit(event)
       })
       history.splice(0, history.length, ...working)
+
+      const nowIso = clock.now().toISOString()
+      const record: InvestigationRecord = {
+        id: conversationId,
+        title: existingRecord?.title || deriveInvestigationTitle(message.text, detectedSentryIssue),
+        createdAt: existingRecord?.createdAt ?? nowIso,
+        updatedAt: nowIso,
+        sentryIssue: detectedSentryIssue,
+        repo: detectedRepo,
+        model: describeModel(config),
+        redactedCount: (existingRecord?.redactedCount ?? 0) + runRedactedCount,
+        redactedLabels: uniqueStrings([
+          ...(existingRecord?.redactedLabels ?? []),
+          ...runRedactedLabels
+        ]),
+        untrustedSources: uniqueStrings([
+          ...(existingRecord?.untrustedSources ?? []),
+          ...task.untrustedSources
+        ]),
+        messageCount: history.length,
+        messages: [...history]
+      }
+      try {
+        await this.investigationStore.save(record)
+      } catch (error) {
+        logger.warn('investigation not saved', {
+          conversationId,
+          error: error instanceof Error ? error.message : String(error)
+        })
+      }
       return { type: 'done', reason }
     } catch (error) {
       if (error instanceof RunCancelledError || signal.aborted)
@@ -735,6 +895,94 @@ export class AgentService {
       return { type: 'error', message: 'The run failed. See logs.' }
     }
   }
+}
+
+const SENTRY_SHORT_ID_RE = /\b([A-Z][A-Z0-9_]{1,19}-\d{1,8})\b/
+const REPO_MENTION_RE = /\b([A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9._-]{1,100})\b/
+
+function extractSentryIssueFromText(text: string): string | null {
+  const match = SENTRY_SHORT_ID_RE.exec(text)
+  return match ? match[1] : null
+}
+
+function extractRepoFromText(text: string): string | null {
+  for (const match of text.matchAll(new RegExp(REPO_MENTION_RE.source, 'g'))) {
+    const candidate = match[1]
+    if (candidate && isValidRepo(candidate) && !candidate.includes('://')) return candidate
+  }
+  return null
+}
+
+function extractMetadataFromToolCall(
+  toolName: string,
+  input: JsonValue
+): { sentryIssue?: string; repo?: string } {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return {}
+  const obj = input as Record<string, unknown>
+  const meta: { sentryIssue?: string; repo?: string } = {}
+  if (
+    toolName.startsWith('github_') &&
+    typeof obj['repo'] === 'string' &&
+    isValidRepo(obj['repo'])
+  ) {
+    meta.repo = obj['repo']
+  }
+  if (toolName.startsWith('sentry_') && typeof obj['issue_id'] === 'string' && obj['issue_id']) {
+    meta.sentryIssue = obj['issue_id']
+  }
+  return meta
+}
+
+function extractMetadataFromToolResult(
+  toolName: string,
+  result: JsonValue
+): { sentryIssue?: string; repo?: string } {
+  if (!result || typeof result !== 'object' || Array.isArray(result)) return {}
+  const obj = result as Record<string, unknown>
+  const meta: { sentryIssue?: string; repo?: string } = {}
+  if (
+    toolName.startsWith('github_') &&
+    typeof obj['repo'] === 'string' &&
+    isValidRepo(obj['repo'])
+  ) {
+    meta.repo = obj['repo']
+  }
+  if (toolName.startsWith('sentry_')) {
+    if (typeof obj['short_id'] === 'string' && obj['short_id']) {
+      meta.sentryIssue = obj['short_id']
+    } else if (
+      obj['issue'] &&
+      typeof obj['issue'] === 'object' &&
+      !Array.isArray(obj['issue']) &&
+      typeof (obj['issue'] as Record<string, unknown>)['short_id'] === 'string'
+    ) {
+      meta.sentryIssue = String((obj['issue'] as Record<string, unknown>)['short_id'])
+    }
+  }
+  return meta
+}
+
+/** Prefers human-readable Sentry short IDs (e.g. CHECKOUT-412) over numeric issue IDs. */
+function preferSentryIssue(candidate: string, current: string | null): string {
+  if (!current) return candidate
+  const candidateIsShort = SENTRY_SHORT_ID_RE.test(candidate)
+  const currentIsShort = SENTRY_SHORT_ID_RE.test(current)
+  if (candidateIsShort && !currentIsShort) return candidate
+  if (!candidateIsShort && currentIsShort) return current
+  return candidate
+}
+
+function deriveInvestigationTitle(redactedPrompt: string, sentryIssue: string | null): string {
+  const firstLine = redactedPrompt.split(/\r?\n/, 1)[0]?.replace(/\s+/g, ' ').trim() ?? ''
+  const max = 80
+  if (firstLine.length > 0) {
+    return firstLine.length > max ? `${firstLine.slice(0, max - 1)}…` : firstLine
+  }
+  return sentryIssue ? `Incident ${sentryIssue}` : 'Untitled investigation'
+}
+
+function uniqueStrings(values: string[]): string[] {
+  return [...new Set(values)]
 }
 
 /**

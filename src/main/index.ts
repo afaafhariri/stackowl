@@ -1,14 +1,16 @@
-import { app, BrowserWindow, safeStorage } from 'electron'
+import { app, BrowserWindow, dialog, safeStorage } from 'electron'
+import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { registerTools } from '../core/integrations'
 import { ConfigError, llmConfigFromEnv } from '../core/llm/config'
 import { MemorySecretStore, systemClock, type Logger, type SecretStore } from '../core/ports'
-import { AgentService } from '../core/service'
+import { AgentService, type PostmortemDocument } from '../core/service'
 import { ToolRegistry } from '../core/tools'
 import { Channels, type AgentInfo } from '../shared/ipc-contract'
 import { createHandlers } from './handlers'
+import { JsonInvestigationStore } from './investigation-store'
 import { registerIpc } from './ipc'
 import { JsonlActivityStore } from './activity-store'
 import { JsonFilePreferenceStore } from './preferences'
@@ -55,6 +57,7 @@ function startAgent(): { service: AgentService | null; info: AgentInfo } {
         join(app.getPath('userData'), 'activity.jsonl'),
         systemClock
       ),
+      investigations: new JsonInvestigationStore(join(app.getPath('userData'), 'investigations')),
       onActivity: (entry) => mainWindow?.webContents.send(Channels.activityEvent, entry),
       clock: systemClock,
       logger,
@@ -101,13 +104,33 @@ function createWindow(): void {
   }
 }
 
+async function savePostmortemToDisk(
+  doc: PostmortemDocument
+): Promise<{ saved: boolean; filePath?: string }> {
+  const defaultDir = app.getPath('documents')
+  const result = mainWindow
+    ? await dialog.showSaveDialog(mainWindow, {
+        title: 'Export Incident Postmortem',
+        defaultPath: join(defaultDir, doc.filename),
+        filters: [{ name: 'Markdown', extensions: ['md'] }]
+      })
+    : await dialog.showSaveDialog({
+        title: 'Export Incident Postmortem',
+        defaultPath: join(defaultDir, doc.filename),
+        filters: [{ name: 'Markdown', extensions: ['md'] }]
+      })
+  if (result.canceled || !result.filePath) return { saved: false }
+  await writeFile(result.filePath, doc.markdown, { encoding: 'utf8', mode: 0o600 })
+  return { saved: true, filePath: result.filePath }
+}
+
 app.whenReady().then(() => {
   electronApp.setAppUserModelId(APP_ID)
   applyAppHardening()
   loadDevEnv()
 
   const { service, info } = startAgent()
-  registerIpc(createHandlers(service, info))
+  registerIpc(createHandlers(service, info, { savePostmortem: savePostmortemToDisk }))
   // Quitting stops every run, so a write waiting for approval never executes.
   app.on('before-quit', () => service?.cancelAll())
 

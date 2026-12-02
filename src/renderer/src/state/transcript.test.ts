@@ -5,6 +5,7 @@ import {
   initialTranscript,
   isAwaiting,
   isBusy,
+  restoredToChatMessages,
   transcriptReducer,
   type Transcript
 } from './transcript'
@@ -154,5 +155,35 @@ describe('transcriptReducer', () => {
     expect(t.messages[1].tools[0].redacted).toEqual(['Bearer token', 'database URL'])
     expect(t.messages[1].tools[1].redacted).toEqual(['AWS access key'])
     expect(t.messages[1].hidden).toHaveLength(2)
+  })
+
+  it('loads restored investigation messages when idle and ignores load while busy', () => {
+    const restored = restoredToChatMessages([
+      { id: 'u1', role: 'user', text: 'Investigate CHECKOUT-412', tools: [] },
+      {
+        id: 'a1',
+        role: 'assistant',
+        text: 'Found culprit commit.',
+        tools: [
+          {
+            id: 't1',
+            name: 'sentry_update_issue',
+            input: { issue_id: '904218', status: 'resolved' },
+            result: { status: 'rejected' },
+            rejected: true
+          }
+        ]
+      }
+    ])
+    const loaded = play([{ type: 'load', messages: restored }])
+    expect(loaded.messages).toHaveLength(2)
+    expect(loaded.messages[1]?.tools[0]?.status).toEqual({
+      kind: 'finished',
+      result: { status: 'rejected' },
+      approved: false
+    })
+
+    const running = play([{ type: 'begin', text: 'running', id: '2' }], loaded)
+    expect(play([{ type: 'load', messages: [] }], running)).toBe(running)
   })
 })

@@ -12,6 +12,8 @@ export interface ActivityEntry {
   tone: ActivityTone
   label: string
   detail?: string
+  /** Optional investigation (conversation) ID this event belongs to. */
+  investigationId?: string
 }
 
 export interface ActivityStore {
