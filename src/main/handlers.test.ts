@@ -60,6 +60,10 @@ describe('IPC handlers', () => {
         Channels.setGithubAllowedWriteRepos,
         { repos: Array.from({ length: 51 }, () => 'acme/web') }
       ],
+      [Channels.listIncidents, { statsPeriod: '99d' }],
+      [Channels.listIncidents, { sort: 'invalid' }],
+      [Channels.listIncidents, { limit: 100 }],
+      [Channels.listIncidents, { extra: true }],
       [Channels.settings, { unexpected: 1 }],
       [Channels.cancelRun, 'r']
     ] as const
@@ -123,6 +127,20 @@ describe('IPC handlers', () => {
     })
     expect(JSON.stringify(result)).not.toContain('super-secret')
     expect(JSON.stringify(result)).not.toContain('sentry-secret-val')
+  })
+
+  it('lists incidents with validated query options', async () => {
+    const { handlers } = setup()
+    const result = await handlers[Channels.listIncidents]({ statsPeriod: '24h', sort: 'freq' })
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        status: 'ok',
+        demo: true,
+        org: 'acme-shop',
+        project: 'checkout-api'
+      }
+    })
   })
 
   it('explain why when the agent could not start', async () => {

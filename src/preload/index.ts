@@ -23,6 +23,7 @@ const agent: AgentApi = {
   setSentryConfig: (config) => ipcRenderer.invoke(Channels.setSentryConfig, config),
   setGithubAllowedWriteRepos: (repos) =>
     ipcRenderer.invoke(Channels.setGithubAllowedWriteRepos, { repos }),
+  listIncidents: (options) => ipcRenderer.invoke(Channels.listIncidents, options),
   activity: () => ipcRenderer.invoke(Channels.activity),
   setModel: (provider, modelId) => ipcRenderer.invoke(Channels.setModel, { provider, modelId }),
   listModels: (provider) => ipcRenderer.invoke(Channels.listModels, { provider }),

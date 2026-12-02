@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { registerTools } from './integrations'
 import { GitHubApi } from './integrations/github'
+import { SentryApi } from './integrations/sentry'
 import { ModelError } from './llm/errors'
 import { MockModel, type Turn } from './llm/mock'
 import { MemorySecretStore, silentLogger } from './ports'
@@ -204,6 +205,7 @@ describe('AgentService', () => {
       type: 'redacted',
       source: 'tool',
       toolName: 'leaky_read',
+      toolCallId: 'c1',
       hidden: ['GitHub token']
     })
     expect(events).toContainEqual({
@@ -602,5 +604,122 @@ describe('AgentService', () => {
         result: expect.objectContaining({ status: 'not_connected' })
       })
     )
+
+    const deploys = await h.done(h.service.startRun('c', 'Check failing deploys in my repo'))
+    expect(deploys).toContainEqual(
+      expect.objectContaining({
+        type: 'tool_result',
+        toolName: 'github_list_workflow_runs',
+        result: expect.objectContaining({ demo: true })
+      })
+    )
+  })
+
+  it('lists offline demo incidents in mock mode and live Sentry incidents when configured', async () => {
+    // Offline mock mode without Sentry credentials -> returns demo incidents.
+    const mockHarness = new Harness(MockModel.echo({ delayMs: 0 }), new ToolRegistry(), 'mock')
+    const demo = await mockHarness.service.listIncidents({ sort: 'freq' })
+    expect(demo).toMatchObject({
+      status: 'ok',
+      demo: true,
+      org: 'acme-shop',
+      project: 'checkout-api'
+    })
+    if (demo.status === 'ok') {
+      expect(demo.issues).toHaveLength(2)
+      expect(demo.issues[0].shortId).toBe('CHECKOUT-412')
+    }
+
+    // Live Gemini mode without Sentry credentials -> not_connected, then not_configured.
+    const geminiHarness = new Harness(MockModel.echo({ delayMs: 0 }), new ToolRegistry(), 'gemini')
+    expect(await geminiHarness.service.listIncidents()).toMatchObject({ status: 'not_connected' })
+    await geminiHarness.service.setSecret('sentry_token', 'sntrys_test_token_value')
+    expect(await geminiHarness.service.listIncidents()).toMatchObject({ status: 'not_configured' })
+
+    // Live Sentry fetch when token + org are configured.
+    const seenUrls: string[] = []
+    const sentryApi = new SentryApi({
+      fetchFn: (async (url) => {
+        seenUrls.push(String(url))
+        return new Response(
+          JSON.stringify([
+            {
+              id: '501',
+              shortId: 'API-501',
+              title: 'DatabaseError: connection reset',
+              culprit: 'src/db/pool.ts',
+              level: 'error',
+              status: 'unresolved',
+              count: '42',
+              userCount: 9,
+              firstSeen: '2026-12-01T12:00:00Z',
+              lastSeen: '2026-12-01T14:00:00Z',
+              isUnhandled: true,
+              project: { slug: 'api' }
+            }
+          ]),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      }) as typeof fetch
+    })
+    const liveService = new AgentService({
+      config: { provider: 'gemini', modelId: 'm' },
+      registry: new ToolRegistry(),
+      secrets: new MemorySecretStore(),
+      clock: fixedClock,
+      logger: silentLogger,
+      model: MockModel.echo({ delayMs: 0 }),
+      sentryApi,
+      onEvent: () => {}
+    })
+    await liveService.setSecret('sentry_token', 'sntrys_live_token_value')
+    await liveService.setSentryConfig({ org: 'acme', project: 'api', host: 'us.sentry.io' })
+    const live = await liveService.listIncidents({ statsPeriod: '7d', sort: 'user', limit: 5 })
+    expect(live).toEqual({
+      status: 'ok',
+      demo: false,
+      org: 'acme',
+      project: 'api',
+      issues: [
+        expect.objectContaining({
+          id: '501',
+          shortId: 'API-501',
+          title: 'DatabaseError: connection reset',
+          count: 42,
+          userCount: 9,
+          unhandled: true
+        })
+      ]
+    })
+    expect(seenUrls[0]).toContain('https://us.sentry.io/api/0/projects/acme/api/issues/')
+    expect(seenUrls[0]).toContain('statsPeriod=7d')
+    expect(seenUrls[0]).toContain('sort=user')
+  })
+
+  it('includes toolCallId on redacted events emitted from tool results', async () => {
+    const registry = new ToolRegistry().register(
+      defineTool({
+        name: 'log_read',
+        description: 'Reads a log entry.',
+        inputSchema: z.object({}),
+        effect: 'read',
+        execute: async () => ({
+          header: `Bearer ${'s'.repeat(30)}`
+        })
+      })
+    )
+    const model = MockModel.scripted([
+      [{ toolCall: { id: 'call-redact-1', name: 'log_read', input: {} } }],
+      [{ text: 'Checked.' }]
+    ])
+    const h = new Harness(model, registry)
+    const events = await h.done(h.service.startRun('r', 'check logs'))
+    expect(events).toContainEqual({
+      type: 'redacted',
+      source: 'tool',
+      toolName: 'log_read',
+      toolCallId: 'call-redact-1',
+      hidden: ['auth token']
+    })
   })
 })

@@ -1,12 +1,4 @@
-import {
-  ArrowUp,
-  CircleDot,
-  EyeOff,
-  GitPullRequest,
-  RotateCcw,
-  ShieldAlert,
-  Square
-} from 'lucide-react'
+import { ArrowUp, EyeOff, GitBranch, Play, RotateCcw, ShieldAlert, Square } from 'lucide-react'
 import { useEffect, useRef, useLayoutEffect, useState } from 'react'
 import type { Decision } from '../../../shared/ipc-contract'
 import type { Chat as ChatState } from '../state/useChat'
@@ -15,9 +7,9 @@ import { Markdown } from './Markdown'
 import { ApprovalCard, ToolCard } from './ToolCards'
 
 const SUGGESTIONS = [
-  { text: 'Triage open incidents and recent deploys', icon: ShieldAlert },
-  { text: 'What PRs need my review?', icon: GitPullRequest },
-  { text: 'Which issues are assigned to me?', icon: CircleDot }
+  { text: 'Triage top unresolved Sentry error', icon: ShieldAlert },
+  { text: 'Check failing deploys in my repo', icon: GitBranch },
+  { text: 'Run offline incident demo', icon: Play }
 ]
 
 export function Chat({
@@ -143,17 +135,25 @@ function Message({
   return (
     <div className="flex flex-col gap-3" data-testid="assistant-message">
       {message.hidden?.map((hidden) => (
-        <p key={hidden.id} className="flex items-center gap-1.5 text-xs text-muted">
-          <EyeOff className="size-3.5 shrink-0" aria-hidden />
-          Hidden from the model: {hidden.labels.join(', ')}{' '}
-          {hidden.source === 'message' ? (
-            'in your message'
-          ) : (
-            <>
-              in <span className="font-mono">{hidden.toolName}</span>&apos;s result
-            </>
-          )}
-        </p>
+        <div
+          key={hidden.id}
+          className="flex flex-wrap items-center gap-2 rounded-lg border border-warn/30 bg-warn/10 px-3 py-1.5 text-xs text-warn"
+        >
+          <span className="inline-flex items-center gap-1 font-medium">
+            <EyeOff className="size-3.5 shrink-0" aria-hidden />
+            Redacted Secrets
+          </span>
+          <span className="text-ink/85">
+            Hidden from the model: {hidden.labels.join(', ')}{' '}
+            {hidden.source === 'message' ? (
+              'in your message'
+            ) : (
+              <>
+                in <span className="font-mono">{hidden.toolName}</span>&apos;s result
+              </>
+            )}
+          </span>
+        </div>
       ))}
       {message.tools.map((tool) =>
         tool.status.kind === 'awaiting' ? (

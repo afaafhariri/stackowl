@@ -1,8 +1,9 @@
-import { Bot, MessageSquare, Plus, Settings } from 'lucide-react'
+import { Bot, MessageSquare, Plus, Settings, Siren } from 'lucide-react'
 
-export type View = 'chat' | 'settings'
+export type View = 'incidents' | 'chat' | 'settings'
 
 const ITEMS = [
+  { view: 'incidents' as const, label: 'Incidents', icon: Siren },
   { view: 'chat' as const, label: 'Chat', icon: MessageSquare },
   { view: 'settings' as const, label: 'Settings', icon: Settings }
 ]

@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import type { AgentApi, AgentInfo } from '../../shared/ipc-contract'
 import { AgentPanel } from './components/AgentPanel'
 import { Chat } from './components/Chat'
+import { Incidents } from './components/Incidents'
 import { Rail, type View } from './components/Rail'
 import { Settings } from './components/Settings'
 import { isBusy } from './state/transcript'
@@ -33,6 +34,9 @@ export default function App({ agent = window.agent }: { agent?: AgentApi }): Rea
         e.preventDefault()
         reset()
         setView('chat')
+      } else if (mod && e.key.toLowerCase() === 'i') {
+        e.preventDefault()
+        setView('incidents')
       } else if (mod && e.key === ',') {
         e.preventDefault()
         setView('settings')
@@ -82,7 +86,17 @@ export default function App({ agent = window.agent }: { agent?: AgentApi }): Rea
             Agent unavailable: {configError}
           </div>
         )}
-        {view === 'chat' ? (
+        {view === 'incidents' ? (
+          <Incidents
+            agent={agent}
+            busy={isBusy(chat.transcript)}
+            disabled={configError !== null}
+            onInvestigate={(prompt) => {
+              if (chat.startNew(prompt)) setView('chat')
+            }}
+            onOpenSettings={() => setView('settings')}
+          />
+        ) : view === 'chat' ? (
           <Chat chat={chat} disabled={configError !== null} />
         ) : (
           <Settings state={settings} version={info?.version ?? null} />

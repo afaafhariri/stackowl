@@ -124,6 +124,47 @@ export interface SentryApiOptions {
   createFetch?: (host: string) => typeof fetch
 }
 
+export type SentryStatsPeriod = '1h' | '24h' | '7d' | '14d' | '30d'
+export type SentrySort = 'date' | 'new' | 'freq' | 'user'
+
+/** Typed summary of one Sentry issue for the Incidents Queue UI. */
+export interface IncidentSummary {
+  id: string
+  shortId: string | null
+  title: string
+  culprit: string | null
+  level: string | null
+  status: string
+  count: number | null
+  userCount: number | null
+  firstSeen: string | null
+  lastSeen: string | null
+  project: string | null
+  assignedTo: string | null
+  permalink: string | null
+  unhandled: boolean | null
+  errorType: string | null
+}
+
+export interface IncidentListQuery {
+  query?: string
+  statsPeriod?: SentryStatsPeriod
+  sort?: SentrySort
+  limit?: number
+}
+
+export type IncidentList =
+  | {
+      status: 'ok'
+      demo: boolean
+      org: string
+      project: string | null
+      issues: IncidentSummary[]
+    }
+  | { status: 'not_connected'; message: string }
+  | { status: 'not_configured'; message: string }
+  | { status: 'error'; message: string }
+
 export interface ListIssuesParams {
   host: string
   org: string
@@ -376,11 +417,11 @@ export class SentryApi {
     return data
   }
 
-  async listIssues(
+  async listIncidentSummaries(
     token: string,
     params: ListIssuesParams,
     signal?: AbortSignal
-  ): Promise<JsonValue[]> {
+  ): Promise<IncidentSummary[]> {
     const org = encodeURIComponent(params.org)
     const path = params.project
       ? `/api/0/projects/${org}/${encodeURIComponent(params.project)}/issues/`
@@ -401,7 +442,16 @@ export class SentryApi {
         "Sentry sent a response this app doesn't understand."
       )
     }
-    return parsed.data.slice(0, params.limit).map(summariseIssue)
+    return parsed.data.slice(0, params.limit).map(toIncidentSummary)
+  }
+
+  async listIssues(
+    token: string,
+    params: ListIssuesParams,
+    signal?: AbortSignal
+  ): Promise<JsonValue[]> {
+    const summaries = await this.listIncidentSummaries(token, params, signal)
+    return summaries.map(incidentSummaryToJson)
   }
 
   async getIssueDetails(
@@ -523,28 +573,52 @@ function statusError(response: Response): SentryError {
   }
 }
 
-function summariseIssue(issue: z.infer<typeof SentryIssueSchema>): JsonValue {
+function toIncidentSummary(issue: z.infer<typeof SentryIssueSchema>): IncidentSummary {
   const countNum = issue.count != null ? Number(issue.count) : null
-  const summary: Record<string, JsonValue> = {
+  return {
     id: issue.id,
-    short_id: issue.shortId ?? null,
+    shortId: issue.shortId ?? null,
     title: clip(issue.title, MAX_TITLE_CHARS),
     culprit: issue.culprit ? clip(issue.culprit, MAX_CULPRIT_CHARS) : null,
     level: issue.level ?? null,
     status: issue.status,
     count: countNum !== null && Number.isFinite(countNum) ? countNum : null,
-    user_count: issue.userCount ?? null,
-    first_seen: issue.firstSeen ?? null,
-    last_seen: issue.lastSeen ?? null,
+    userCount: issue.userCount ?? null,
+    firstSeen: issue.firstSeen ?? null,
+    lastSeen: issue.lastSeen ?? null,
     project: issue.project?.slug ?? null,
-    assigned_to: issue.assignedTo
+    assignedTo: issue.assignedTo
       ? clip(issue.assignedTo.email ?? issue.assignedTo.name ?? '', 80) || null
       : null,
-    permalink: issue.permalink ?? null
+    permalink: issue.permalink ?? null,
+    unhandled: issue.isUnhandled ?? null,
+    errorType: issue.metadata?.type ? clip(issue.metadata.type, 100) : null
   }
-  if (issue.isUnhandled != null) summary.unhandled = issue.isUnhandled
-  if (issue.metadata?.type) summary.error_type = clip(issue.metadata.type, 100)
+}
+
+function incidentSummaryToJson(issue: IncidentSummary): JsonValue {
+  const summary: Record<string, JsonValue> = {
+    id: issue.id,
+    short_id: issue.shortId,
+    title: issue.title,
+    culprit: issue.culprit,
+    level: issue.level,
+    status: issue.status,
+    count: issue.count,
+    user_count: issue.userCount,
+    first_seen: issue.firstSeen,
+    last_seen: issue.lastSeen,
+    project: issue.project,
+    assigned_to: issue.assignedTo,
+    permalink: issue.permalink
+  }
+  if (issue.unhandled != null) summary.unhandled = issue.unhandled
+  if (issue.errorType) summary.error_type = issue.errorType
   return summary
+}
+
+function summariseIssue(issue: z.infer<typeof SentryIssueSchema>): JsonValue {
+  return incidentSummaryToJson(toIncidentSummary(issue))
 }
 
 /**

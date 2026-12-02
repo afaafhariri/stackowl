@@ -50,7 +50,16 @@ const schemas = {
     .object({
       repos: z.array(z.string().max(150)).max(50)
     })
+    .strict(),
+  [Channels.listIncidents]: z
+    .object({
+      query: z.string().max(200).optional(),
+      statsPeriod: z.enum(['1h', '24h', '7d', '14d', '30d']).optional(),
+      sort: z.enum(['date', 'new', 'freq', 'user']).optional(),
+      limit: z.number().int().min(1).max(25).optional()
+    })
     .strict()
+    .optional()
 } as const
 
 export type Handler = (payload: unknown) => Promise<Result<unknown>>
@@ -119,6 +128,9 @@ export function createHandlers(
     [Channels.setGithubAllowedWriteRepos]: handle(
       schemas[Channels.setGithubAllowedWriteRepos],
       ({ repos }, s) => s.setGithubAllowedWriteRepos(repos)
+    ),
+    [Channels.listIncidents]: handle(schemas[Channels.listIncidents], (options, s) =>
+      s.listIncidents(options)
     )
   }
 }

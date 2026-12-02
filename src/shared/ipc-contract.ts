@@ -5,6 +5,8 @@
 import type {
   ActivityEntry,
   Decision,
+  IncidentList,
+  IncidentListQuery,
   ModelList,
   Provider,
   RunEventParams,
@@ -19,6 +21,9 @@ export type {
   ApprovalScope,
   Decision,
   DoneReason,
+  IncidentList,
+  IncidentListQuery,
+  IncidentSummary,
   ModelList,
   ModelOption,
   Provider,
@@ -26,6 +31,8 @@ export type {
   RunEventParams,
   SecretName,
   SentryConfig,
+  SentrySort,
+  SentryStatsPeriod,
   Settings,
   ToolInfo,
   UsageToday
@@ -44,6 +51,7 @@ export const Channels = {
   setPiiMasking: 'agent:set-pii-masking',
   setSentryConfig: 'agent:set-sentry-config',
   setGithubAllowedWriteRepos: 'agent:set-github-allowed-write-repos',
+  listIncidents: 'agent:list-incidents',
   activity: 'agent:activity',
   setModel: 'agent:set-model',
   listModels: 'agent:list-models',
@@ -84,6 +92,8 @@ export interface AgentApi {
   setSentryConfig(config: SentryConfig): Promise<Result<null>>
   /** Saves the optional allowlist of `owner/name` repos GitHub write tools may target. */
   setGithubAllowedWriteRepos(repos: string[]): Promise<Result<null>>
+  /** Active Sentry incidents for the Incidents Queue (or offline demo issues in mock mode). */
+  listIncidents(options?: IncidentListQuery): Promise<Result<IncidentList>>
   /** The activity log, newest first. */
   activity(): Promise<Result<ActivityEntry[]>>
   /** Switches provider and model for the next message. `modelId` is ignored for `mock`. */

@@ -105,6 +105,9 @@ describe('chat screen', () => {
     })
 
     const card = screen.getByRole('group', { name: 'Approve github_create_issue?' })
+    expect(card.textContent).toContain('acme/api')
+    expect(card.textContent).toContain('Checkout 500 spike')
+    fireEvent.click(within(card).getByRole('button', { name: 'Raw JSON' }))
     expect(card.textContent).toContain('"repo": "acme/api"')
     const approve = screen.getByRole('button', { name: 'Approve once' })
     expect(document.activeElement).not.toBe(approve)
@@ -180,8 +183,8 @@ describe('chat screen', () => {
   it('suggestion chips send their text', async () => {
     const agent = new FakeAgent()
     render(<App agent={agent} />)
-    fireEvent.click(screen.getByRole('button', { name: 'What PRs need my review?' }))
-    await waitFor(() => expect(agent.calls[0]?.[2]).toBe('What PRs need my review?'))
+    fireEvent.click(screen.getByRole('button', { name: 'Triage top unresolved Sentry error' }))
+    await waitFor(() => expect(agent.calls[0]?.[2]).toBe('Triage top unresolved Sentry error'))
   })
 
   it('a config error shows a banner and disables the composer', async () => {
@@ -333,14 +336,21 @@ describe('approval scopes', () => {
 })
 
 describe('hidden secrets', () => {
-  it('says what was hidden from the model, and where', async () => {
+  it('says what was hidden from the model, and marks the tool card with a Redacted Secrets pill', async () => {
     const agent = new FakeAgent()
     render(<App agent={agent} />)
     await sendMessage(agent, 'my token is ghp_x')
+    agent.emit({
+      type: 'tool_call',
+      toolCallId: 't-red',
+      toolName: 'github_list_issues',
+      input: {}
+    })
     agent.emit({ type: 'redacted', source: 'message', hidden: ['GitHub token'] })
     agent.emit({
       type: 'redacted',
       source: 'tool',
+      toolCallId: 't-red',
       toolName: 'github_list_issues',
       hidden: ['AWS access key']
     })
@@ -349,6 +359,7 @@ describe('hidden secrets', () => {
     expect(chat.getByText(/Hidden from the model: AWS access key/).textContent).toContain(
       "github_list_issues's result"
     )
+    expect(screen.getByTestId('tool-t-red').textContent).toContain('Redacted Secrets (1)')
   })
 })
 
@@ -405,5 +416,27 @@ describe('new chat and shortcuts', () => {
 
     fireEvent.keyDown(window, { key: ',', ctrlKey: true })
     expect(screen.getByRole('heading', { name: 'Settings' })).toBeTruthy()
+
+    fireEvent.keyDown(window, { key: 'i', metaKey: true })
+    expect(await screen.findByRole('heading', { name: 'Incidents' })).toBeTruthy()
+  })
+})
+
+describe('incidents queue flow', () => {
+  it('opens Incidents from the rail and launches a fresh triage run on Investigate', async () => {
+    const agent = new FakeAgent()
+    render(<App agent={agent} />)
+
+    fireEvent.click(screen.getByLabelText('Incidents'))
+    expect(await screen.findByText('CHECKOUT-412')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Investigate CHECKOUT-412' }))
+    await waitFor(() => expect(agent.calls.some(([name]) => name === 'startRun')).toBe(true))
+
+    const startCall = agent.calls.find(([name]) => name === 'startRun')
+    expect(startCall?.[2]).toContain('CHECKOUT-412 (ID 904218)')
+    // Switched back to Chat and shows the user's structured triage message.
+    expect(screen.getByLabelText('Message')).toBeTruthy()
+    expect(chatArea().getByText(/Investigate Sentry incident CHECKOUT-412/)).toBeTruthy()
   })
 })

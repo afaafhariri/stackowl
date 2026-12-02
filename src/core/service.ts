@@ -13,6 +13,7 @@ import {
   type ActivityTone
 } from './activity'
 import { RunCancelledError, runAgent, type AgentEvent } from './agent/loop'
+import { DEMO_SENTRY_ORG, DEMO_SENTRY_PROJECT, demoIncidentSummaries } from './incident/demo'
 import {
   GITHUB_ALLOWED_WRITE_REPOS_KEY,
   GITHUB_TOKEN,
@@ -20,10 +21,15 @@ import {
   validateAllowedWriteRepos
 } from './integrations/github'
 import {
+  MAX_LIMIT as MAX_SENTRY_LIMIT,
   SENTRY_CONFIG_KEY,
   SENTRY_TOKEN,
+  SentryApi,
+  SentryError,
   readSentryConfig,
   validateSentryConfig,
+  type IncidentList,
+  type IncidentListQuery,
   type SentryConfig
 } from './integrations/sentry'
 import type { JsonValue } from './json'
@@ -71,7 +77,14 @@ export type DoneReason = 'stop' | 'max_steps' | 'token_limit' | 'cancelled'
 export type { UsageToday } from './safety/usage'
 export type { Provider } from './llm/config'
 export type { ModelList, ModelOption } from './llm/models'
-export type { SentryConfig } from './integrations/sentry'
+export type {
+  IncidentList,
+  IncidentListQuery,
+  IncidentSummary,
+  SentryConfig,
+  SentrySort,
+  SentryStatsPeriod
+} from './integrations/sentry'
 
 /** How long a provider's model list is reused before asking again. */
 export const MODEL_LIST_TTL_MS = 10 * 60 * 1000
@@ -98,7 +111,13 @@ export type RunEvent =
   /** Today's token count after a model step. */
   | ({ type: 'usage' } & UsageToday)
   /** Secrets were replaced with labels before the model saw your message or a tool result. */
-  | { type: 'redacted'; source: 'message' | 'tool'; toolName?: string; hidden: string[] }
+  | {
+      type: 'redacted'
+      source: 'message' | 'tool'
+      toolName?: string
+      toolCallId?: string
+      hidden: string[]
+    }
   /** A write ran without asking because of an earlier "this task" or "always" grant. */
   | { type: 'auto_approved'; toolCallId: string; toolName: string; scope: 'task' | 'always' }
   | { type: 'done'; reason: DoneReason }
@@ -196,6 +215,8 @@ export interface ServiceDeps {
   onActivity?: (entry: ActivityEntry) => void
   /** Tests can replace the network for model lists; normally it's the guarded fetch. */
   modelListFetch?: (provider: 'gemini') => typeof fetch
+  /** Tests can replace the Sentry client used by `listIncidents`. */
+  sentryApi?: SentryApi
   /** Tests can fix the model; normally it's built from `config` on first use. */
   model?: LanguageModel
   newId?: () => string
@@ -215,12 +236,14 @@ export class AgentService {
   private readonly usage: UsageMeter
   private readonly activityStore: ActivityStore
   private readonly preferences: PreferenceStore
+  private readonly sentryApi: SentryApi
   private readonly modelLists = new Map<'gemini', { at: number; list: ModelList }>()
 
   constructor(private readonly deps: ServiceDeps) {
     this.model = deps.model
     const preferences = deps.preferences ?? new MemoryPreferenceStore()
     this.preferences = preferences
+    this.sentryApi = deps.sentryApi ?? new SentryApi()
     this.approvals = new ApprovalPolicy(preferences)
     this.usage = new UsageMeter(preferences, deps.clock)
     this.activityStore = deps.activity ?? new MemoryActivityStore()
@@ -300,6 +323,77 @@ export class AgentService {
       return {
         status: 'error',
         message: `Couldn't list ${PROVIDER_NAMES[provider]} models. See logs.`
+      }
+    }
+  }
+
+  /**
+   * Lists active Sentry incidents for the Incidents Queue view.
+   * Uses live Sentry when token + org are configured; otherwise returns offline demo incidents
+   * when running with the `mock` provider, or a setup status in live mode.
+   */
+  async listIncidents(options: IncidentListQuery = {}): Promise<IncidentList> {
+    const query = (options.query ?? 'is:unresolved').trim() || 'is:unresolved'
+    const statsPeriod = options.statsPeriod ?? '24h'
+    const sort = options.sort ?? 'freq'
+    const limit = Math.min(Math.max(1, options.limit ?? 15), MAX_SENTRY_LIMIT)
+
+    const [token, sentry, config] = await Promise.all([
+      this.deps.secrets.get(SENTRY_TOKEN),
+      readSentryConfig(this.preferences),
+      this.modelConfig()
+    ])
+
+    if (!token || !sentry.org) {
+      if (config.provider === 'mock') {
+        return {
+          status: 'ok',
+          demo: true,
+          org: DEMO_SENTRY_ORG,
+          project: DEMO_SENTRY_PROJECT,
+          issues: demoIncidentSummaries(sort).slice(0, limit)
+        }
+      }
+      if (!token) {
+        return {
+          status: 'not_connected',
+          message:
+            "Sentry isn't connected yet. Add a Sentry auth token in Settings to load live issues."
+        }
+      }
+      return {
+        status: 'not_configured',
+        message: "Sentry organization isn't configured yet. Set your organization slug in Settings."
+      }
+    }
+
+    try {
+      const issues = await this.sentryApi.listIncidentSummaries(token, {
+        host: sentry.host,
+        org: sentry.org,
+        project: sentry.project || undefined,
+        query,
+        statsPeriod,
+        sort,
+        limit
+      })
+      return {
+        status: 'ok',
+        demo: false,
+        org: sentry.org,
+        project: sentry.project || null,
+        issues
+      }
+    } catch (error) {
+      if (error instanceof SentryError) {
+        return { status: 'error', message: error.message }
+      }
+      this.deps.logger.warn('incident list failed', {
+        error: error instanceof Error ? error.message : String(error)
+      })
+      return {
+        status: 'error',
+        message: "Couldn't load Sentry incidents. See logs."
       }
     }
   }
@@ -608,10 +702,16 @@ export class AgentService {
           approvals: this.approvals,
           task: new TaskSafety(),
           demoMode: config.provider === 'mock',
-          redact: (toolName, result) => {
+          redact: (toolName, result, toolCallId) => {
             const redacted = redactor.json(result)
             if (redacted.hidden.length > 0) {
-              emit({ type: 'redacted', source: 'tool', toolName, hidden: redacted.hidden })
+              emit({
+                type: 'redacted',
+                source: 'tool',
+                toolName,
+                ...(toolCallId ? { toolCallId } : {}),
+                hidden: redacted.hidden
+              })
             }
             return redacted.value
           }

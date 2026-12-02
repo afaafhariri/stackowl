@@ -8,6 +8,7 @@
  *   ranks the culprit commit deterministically.
  * - Never activates in live Gemini mode (`ctx.demoMode` is false).
  */
+import type { IncidentSummary, SentrySort } from '../integrations/sentry'
 import type { JsonValue } from '../json'
 
 export const DEMO_SENTRY_ORG = 'acme-shop'
@@ -70,6 +71,58 @@ export function demoSentryListIssues(org = DEMO_SENTRY_ORG, project?: string): J
     project: project ?? DEMO_SENTRY_PROJECT,
     demo: true,
     issues: [...DEMO_SENTRY_ISSUES]
+  }
+}
+
+/** Typed offline demo issues for the Incidents Queue view. */
+export function demoIncidentSummaries(sort: SentrySort = 'freq'): IncidentSummary[] {
+  const items: IncidentSummary[] = [
+    {
+      id: DEMO_SENTRY_ISSUE_ID,
+      shortId: DEMO_SENTRY_SHORT_ID,
+      title: "TypeError: Cannot read properties of undefined (reading 'idempotencyKey')",
+      culprit: 'chargeCustomer (/app/dist/services/checkout/charge.js)',
+      level: 'fatal',
+      status: 'unresolved',
+      count: 1482,
+      userCount: 319,
+      firstSeen: '2026-12-01T13:58:04Z',
+      lastSeen: DEMO_EVENT_TIMESTAMP,
+      project: DEMO_SENTRY_PROJECT,
+      assignedTo: null,
+      permalink: `https://sentry.io/organizations/${DEMO_SENTRY_ORG}/issues/${DEMO_SENTRY_ISSUE_ID}/`,
+      unhandled: true,
+      errorType: 'TypeError'
+    },
+    {
+      id: '904199',
+      shortId: 'CHECKOUT-409',
+      title: 'GatewayTimeoutError: Payment provider timed out after 5000ms',
+      culprit: 'withPaymentRetry (/app/dist/services/checkout/retry.js)',
+      level: 'error',
+      status: 'unresolved',
+      count: 214,
+      userCount: 68,
+      firstSeen: '2026-12-01T13:57:40Z',
+      lastSeen: '2026-12-01T14:27:45Z',
+      project: DEMO_SENTRY_PROJECT,
+      assignedTo: null,
+      permalink: `https://sentry.io/organizations/${DEMO_SENTRY_ORG}/issues/904199/`,
+      unhandled: false,
+      errorType: 'GatewayTimeoutError'
+    }
+  ]
+
+  switch (sort) {
+    case 'freq':
+      return items.sort((a, b) => (b.count ?? 0) - (a.count ?? 0))
+    case 'user':
+      return items.sort((a, b) => (b.userCount ?? 0) - (a.userCount ?? 0))
+    case 'new':
+      return items.sort((a, b) => Date.parse(b.firstSeen ?? '') - Date.parse(a.firstSeen ?? ''))
+    case 'date':
+    default:
+      return items.sort((a, b) => Date.parse(b.lastSeen ?? '') - Date.parse(a.lastSeen ?? ''))
   }
 }
 

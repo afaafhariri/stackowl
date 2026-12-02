@@ -92,7 +92,7 @@ export class MockModel implements LanguageModelV4 {
       const toolHistory = toolResultsSinceLastUser(request.prompt)
 
       if (isIncidentTriagePrompt(text) && request.toolNames.includes('sentry_list_issues')) {
-        return nextIncidentTurn(toolHistory, request.toolNames, nextCallId)
+        return nextIncidentTurn(text, toolHistory, request.toolNames, nextCallId)
       }
 
       const last = request.prompt.at(-1)
@@ -252,6 +252,7 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 }
 
 function nextIncidentTurn(
+  userText: string,
   history: RecordedToolResult[],
   available: string[],
   nextCallId: () => string
@@ -289,7 +290,11 @@ function nextIncidentTurn(
       return words(summarize(last.toolName, last.value))
     }
     const issues = Array.isArray(lastObj?.issues) ? lastObj.issues : []
-    const topIssue = asRecord(issues[0])
+    const mentionedId = userText.match(/\bID\s+(\d{1,30})\b/i)?.[1]
+    const matchedIssue = mentionedId
+      ? issues.find((item) => asRecord(item)?.id === mentionedId)
+      : undefined
+    const topIssue = asRecord(matchedIssue ?? issues[0])
     const issueId = typeof topIssue?.id === 'string' ? topIssue.id : DEMO_SENTRY_ISSUE_ID
     if (available.includes('sentry_get_issue_details')) {
       return [
@@ -510,6 +515,15 @@ function pickTool(
   const follows = (first: string, ...next: string[]): boolean =>
     tokens.some((t, i) => t === first && next.includes(tokens[i + 1] ?? ''))
 
+  if (
+    available.includes('github_list_workflow_runs') &&
+    has('deploy', 'deploys', 'deployment', 'deployments', 'workflow', 'workflows', 'ci', 'actions')
+  ) {
+    return {
+      name: 'github_list_workflow_runs',
+      input: { repo: DEMO_GITHUB_REPO, limit: 5 }
+    }
+  }
   if (
     available.includes('github_list_pull_requests') &&
     (has('pr', 'prs') || follows('pull', 'request', 'requests'))

@@ -3,14 +3,16 @@ import type {
   ActivityEntry,
   AgentApi,
   AgentInfo,
+  Decision,
+  IncidentList,
+  IncidentListQuery,
+  ModelList,
+  Provider,
   Result,
   RunEvent,
   RunEventParams,
   SecretName,
   SentryConfig,
-  Decision,
-  ModelList,
-  Provider,
   Settings
 } from '../../../shared/ipc-contract'
 
@@ -46,6 +48,49 @@ export class FakeAgent implements AgentApi {
   private activityListeners = new Set<(entry: ActivityEntry) => void>()
   /** The saved log, oldest first, as main would return it. */
   activityLog: ActivityEntry[] = []
+  /** What `listIncidents` returns. Defaults to offline demo incidents. */
+  incidentsResult: IncidentList = {
+    status: 'ok',
+    demo: true,
+    org: 'acme-shop',
+    project: 'checkout-api',
+    issues: [
+      {
+        id: '904218',
+        shortId: 'CHECKOUT-412',
+        title: "TypeError: Cannot read properties of undefined (reading 'idempotencyKey')",
+        culprit: 'chargeCustomer (/app/dist/services/checkout/charge.js)',
+        level: 'fatal',
+        status: 'unresolved',
+        count: 1482,
+        userCount: 319,
+        firstSeen: '2026-12-01T13:58:04Z',
+        lastSeen: '2026-12-01T14:28:12Z',
+        project: 'checkout-api',
+        assignedTo: null,
+        permalink: 'https://sentry.io/organizations/acme-shop/issues/904218/',
+        unhandled: true,
+        errorType: 'TypeError'
+      },
+      {
+        id: '904199',
+        shortId: 'CHECKOUT-409',
+        title: 'GatewayTimeoutError: Payment provider timed out after 5000ms',
+        culprit: 'withPaymentRetry (/app/dist/services/checkout/retry.js)',
+        level: 'error',
+        status: 'unresolved',
+        count: 214,
+        userCount: 68,
+        firstSeen: '2026-12-01T13:57:40Z',
+        lastSeen: '2026-12-01T14:27:45Z',
+        project: 'checkout-api',
+        assignedTo: null,
+        permalink: 'https://sentry.io/organizations/acme-shop/issues/904199/',
+        unhandled: false,
+        errorType: 'GatewayTimeoutError'
+      }
+    ]
+  }
   constructor(private configError: string | null = null) {}
 
   info(): Promise<Result<AgentInfo>> {
@@ -177,6 +222,10 @@ export class FakeAgent implements AgentApi {
     this.calls.push(['revokeAlways', toolName])
     this.always.delete(toolName)
     return ok(null)
+  }
+  listIncidents(options?: IncidentListQuery): Promise<Result<IncidentList>> {
+    this.calls.push(['listIncidents', options])
+    return ok(this.incidentsResult)
   }
   onRunEvent(listener: (params: RunEventParams) => void): () => void {
     this.listeners.add(listener)

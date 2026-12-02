@@ -23,6 +23,8 @@ export interface ToolView {
   status: ToolStatus
   /** Ran without asking because of an earlier "this task" or "always" grant. */
   autoApproved?: 'task' | 'always'
+  /** Labels of sensitive values scrubbed from this tool's result before reaching the model. */
+  redacted?: string[]
 }
 
 /** Secrets hidden from the model during a reply, and where they were. */
@@ -168,9 +170,14 @@ function applyEvent(state: Transcript, { runId, event }: RunEventParams): Transc
             tool.id === event.toolCallId ? { ...tool, autoApproved: event.scope } : tool
           )
         }
-      case 'redacted':
+      case 'redacted': {
+        const tools =
+          event.source === 'tool'
+            ? attachRedaction(reply.tools, event.hidden, event.toolCallId, event.toolName)
+            : reply.tools
         return {
           ...reply,
+          tools,
           hidden: [
             ...(reply.hidden ?? []),
             {
@@ -181,6 +188,7 @@ function applyEvent(state: Transcript, { runId, event }: RunEventParams): Transc
             }
           ]
         }
+      }
       case 'usage':
         return reply // Shown from settings, which refresh on this event.
       case 'done':
@@ -195,6 +203,33 @@ function applyEvent(state: Transcript, { runId, event }: RunEventParams): Transc
 function answeredWith(tools: ToolView[], id: string): boolean | undefined {
   const status = tools.find((t) => t.id === id)?.status
   return status?.kind === 'answered' ? status.approved : undefined
+}
+
+/** Attaches redaction labels to the matching tool call (by ID, or latest call with that name). */
+function attachRedaction(
+  tools: ToolView[],
+  labels: string[],
+  toolCallId?: string,
+  toolName?: string
+): ToolView[] {
+  let targetIndex = -1
+  if (toolCallId) {
+    targetIndex = tools.findIndex((t) => t.id === toolCallId)
+  }
+  if (targetIndex === -1 && toolName) {
+    for (let i = tools.length - 1; i >= 0; i--) {
+      if (tools[i].name === toolName) {
+        targetIndex = i
+        break
+      }
+    }
+  }
+  if (targetIndex === -1) return tools
+  return tools.map((tool, index) =>
+    index === targetIndex
+      ? { ...tool, redacted: Array.from(new Set([...(tool.redacted ?? []), ...labels])) }
+      : tool
+  )
 }
 
 /** Updates the tool with `id`, adding it if the call event hasn't been seen. */

@@ -69,7 +69,7 @@ export interface ToolRuntime {
   /** This task's grants and untrusted reads. Without one, every call is its own task. */
   task?: TaskSafety
   /** Hides secrets in a tool's result before the model (or the UI) sees it. */
-  redact?: (toolName: string, result: ToolResult) => ToolResult
+  redact?: (toolName: string, result: ToolResult, toolCallId?: string) => ToolResult
   /** True only when running with the offline `mock` provider; enables offline demo fixtures. */
   demoMode?: boolean
 }
@@ -154,7 +154,7 @@ export class ToolRegistry {
       throw new ToolFailedError(name, error)
     }
     if (!tool.trustedOutput) runtime.task?.noteUntrustedRead(name)
-    if (runtime.redact) result = runtime.redact(name, result)
+    if (runtime.redact) result = runtime.redact(name, result, toolCallId)
     return bound(result, runtime.maxResultChars ?? DEFAULT_MAX_RESULT_CHARS)
   }
 

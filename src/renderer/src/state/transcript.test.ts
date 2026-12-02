@@ -119,4 +119,40 @@ describe('transcriptReducer', () => {
     expect(t.messages[3].error).toBe('nope')
     expect(isBusy(t)).toBe(false)
   })
+
+  it('attaches redacted secret labels to the matching tool call', () => {
+    const t = play([
+      { type: 'begin', text: 'triage', id: '1' },
+      { type: 'started', runId: 'r1' },
+      ev('r1', {
+        type: 'tool_call',
+        toolCallId: 'c1',
+        toolName: 'sentry_get_issue_details',
+        input: { issue_id: '904218' }
+      }),
+      ev('r1', {
+        type: 'redacted',
+        source: 'tool',
+        toolName: 'sentry_get_issue_details',
+        toolCallId: 'c1',
+        hidden: ['Bearer token', 'database URL']
+      }),
+      ev('r1', {
+        type: 'tool_call',
+        toolCallId: 'c2',
+        toolName: 'github_get_commit_diff',
+        input: { repo: 'acme/web', sha: '1234567' }
+      }),
+      // Fallback match by toolName when toolCallId is omitted.
+      ev('r1', {
+        type: 'redacted',
+        source: 'tool',
+        toolName: 'github_get_commit_diff',
+        hidden: ['AWS access key']
+      })
+    ])
+    expect(t.messages[1].tools[0].redacted).toEqual(['Bearer token', 'database URL'])
+    expect(t.messages[1].tools[1].redacted).toEqual(['AWS access key'])
+    expect(t.messages[1].hidden).toHaveLength(2)
+  })
 })
