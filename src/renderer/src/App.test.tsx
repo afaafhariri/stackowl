@@ -440,3 +440,89 @@ describe('incidents queue flow', () => {
     expect(chatArea().getByText(/Investigate Sentry incident CHECKOUT-412/)).toBeTruthy()
   })
 })
+
+describe('investigation switcher and postmortem export', () => {
+  const savedInvestigation = {
+    id: 'inv-saved-412',
+    title: 'Investigate CHECKOUT-412 timeout spike',
+    createdAt: '2026-12-01T14:00:00.000Z',
+    updatedAt: '2026-12-01T14:06:00.000Z',
+    sentryIssue: 'CHECKOUT-412',
+    repo: 'acme-shop/checkout-api',
+    model: 'Offline demo',
+    redactedCount: 2,
+    redactedLabels: ['auth token', 'database URL'],
+    untrustedSources: ['sentry_get_issue_details'],
+    messageCount: 2,
+    messages: [
+      { id: 'u-1', role: 'user' as const, text: 'Investigate CHECKOUT-412', tools: [] },
+      {
+        id: 'a-1',
+        role: 'assistant' as const,
+        text: 'Root cause is missing metadata check in charge.ts.',
+        tools: [
+          {
+            id: 't-1',
+            name: 'sentry_get_issue_details',
+            input: { issue_id: '904218' },
+            result: { issue: { short_id: 'CHECKOUT-412' } },
+            rejected: false
+          }
+        ]
+      }
+    ]
+  }
+
+  it('reopens a saved investigation from the switcher and exports its postmortem', async () => {
+    const agent = new FakeAgent()
+    agent.investigations = [savedInvestigation]
+    render(<App agent={agent} />)
+
+    const panel = within(screen.getByRole('complementary', { name: 'Agent' }))
+    const exportBtn = panel.getByRole('button', { name: 'Export Postmortem' }) as HTMLButtonElement
+    // Disabled before any investigation is active.
+    expect(exportBtn.disabled).toBe(true)
+
+    // Open the investigation switcher and load the saved incident.
+    const switcher = await screen.findByRole('button', { name: 'Switch investigation' })
+    fireEvent.click(switcher)
+    fireEvent.click(screen.getByText('Investigate CHECKOUT-412 timeout spike'))
+
+    expect(
+      await chatArea().findByText('Root cause is missing metadata check in charge.ts.')
+    ).toBeTruthy()
+    expect(chatArea().getByText('sentry_get_issue_details')).toBeTruthy()
+    expect(exportBtn.disabled).toBe(false)
+
+    // Export postmortem via the AgentPanel button.
+    fireEvent.click(exportBtn)
+    await waitFor(() =>
+      expect(agent.calls).toContainEqual(['exportPostmortem', 'inv-saved-412', 'save'])
+    )
+    expect(await panel.findByText(/Saved postmortem-2026-12-02-inv-saved-412\.md/)).toBeTruthy()
+  })
+
+  it('deletes a saved investigation from the switcher and resets when active', async () => {
+    const agent = new FakeAgent()
+    agent.investigations = [savedInvestigation]
+    render(<App agent={agent} />)
+
+    const switcher = await screen.findByRole('button', { name: 'Switch investigation' })
+    fireEvent.click(switcher)
+    fireEvent.click(screen.getByText('Investigate CHECKOUT-412 timeout spike'))
+    expect(
+      await chatArea().findByText('Root cause is missing metadata check in charge.ts.')
+    ).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Switch investigation' }))
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Delete investigation Investigate CHECKOUT-412 timeout spike'
+      })
+    )
+    await waitFor(() =>
+      expect(agent.calls).toContainEqual(['deleteInvestigation', 'inv-saved-412'])
+    )
+    expect(chatArea().queryByText('Root cause is missing metadata check in charge.ts.')).toBeNull()
+  })
+})

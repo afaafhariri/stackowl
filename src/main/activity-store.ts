@@ -90,7 +90,8 @@ function parseEntry(line: string): ActivityEntry | undefined {
       Number.isNaN(Date.parse(e['at'])) ||
       typeof e['label'] !== 'string' ||
       !tones.includes(String(e['tone'])) ||
-      (e['detail'] !== undefined && typeof e['detail'] !== 'string')
+      (e['detail'] !== undefined && typeof e['detail'] !== 'string') ||
+      (e['investigationId'] !== undefined && typeof e['investigationId'] !== 'string')
     ) {
       return undefined
     }
@@ -99,7 +100,8 @@ function parseEntry(line: string): ActivityEntry | undefined {
       at: e['at'],
       tone: e['tone'] as ActivityEntry['tone'],
       label: e['label'],
-      ...(typeof e['detail'] === 'string' ? { detail: e['detail'] } : {})
+      ...(typeof e['detail'] === 'string' ? { detail: e['detail'] } : {}),
+      ...(typeof e['investigationId'] === 'string' ? { investigationId: e['investigationId'] } : {})
     }
   } catch {
     return undefined

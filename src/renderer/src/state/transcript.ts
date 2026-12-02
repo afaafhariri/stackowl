@@ -1,6 +1,11 @@
 /** Chat state as a pure reducer, so it can be tested without React or Electron. */
 import type { JsonValue as Json } from '../../../core/json'
-import type { ApprovalScope, DoneReason, RunEventParams } from '../../../shared/ipc-contract'
+import type {
+  ApprovalScope,
+  DoneReason,
+  RestoredMessage,
+  RunEventParams
+} from '../../../shared/ipc-contract'
 
 export type ToolStatus =
   | { kind: 'running' }
@@ -63,7 +68,27 @@ export type Action =
   | { type: 'event'; params: RunEventParams }
   | { type: 'answered'; toolCallId: string; approved: boolean; scope?: ApprovalScope }
   | { type: 'answer_failed'; message: string }
+  | { type: 'load'; messages: ChatMessage[] }
   | { type: 'reset' }
+
+/** Converts persisted investigation messages back into renderer ChatMessages. */
+export function restoredToChatMessages(messages: RestoredMessage[]): ChatMessage[] {
+  return messages.map((message) => ({
+    id: message.id,
+    role: message.role,
+    text: message.text,
+    tools: message.tools.map((tool) => ({
+      id: tool.id,
+      name: tool.name,
+      input: tool.input,
+      status: {
+        kind: 'finished',
+        result: tool.result,
+        ...(tool.rejected ? { approved: false } : {})
+      }
+    }))
+  }))
+}
 
 export const initialTranscript: Transcript = { messages: [], run: { kind: 'idle' } }
 
@@ -80,6 +105,8 @@ export function transcriptReducer(state: Transcript, action: Action): Transcript
   switch (action.type) {
     case 'reset':
       return isBusy(state) ? state : initialTranscript
+    case 'load':
+      return isBusy(state) ? state : { messages: action.messages, run: { kind: 'idle' } }
     case 'begin': {
       if (!canSend(state, action.text)) return state
       return {

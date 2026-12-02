@@ -186,9 +186,16 @@ export interface UpdateIssueParams {
 
 const SentryAssigneeSchema = z.object({
   type: z.string().nullish(),
-  id: z.string().nullish(),
+  id: z.union([z.string(), z.number()]).nullish(),
   name: z.string().nullish(),
   email: z.string().nullish()
+})
+
+const SentryIssueMetadataSchema = z.object({
+  type: z.string().nullish(),
+  value: z.string().nullish(),
+  filename: z.string().nullish(),
+  function: z.string().nullish()
 })
 
 const SentryIssueSchema = z.object({
@@ -207,14 +214,7 @@ const SentryIssueSchema = z.object({
   isUnhandled: z.boolean().nullish(),
   project: z.object({ slug: z.string(), name: z.string().nullish() }).nullish(),
   assignedTo: SentryAssigneeSchema.nullish(),
-  metadata: z
-    .object({
-      type: z.string().nullish(),
-      value: z.string().nullish(),
-      filename: z.string().nullish(),
-      function: z.string().nullish()
-    })
-    .nullish()
+  metadata: z.union([SentryIssueMetadataSchema, z.array(z.unknown())]).nullish()
 })
 
 const SentryIssueListSchema = z.array(SentryIssueSchema)
@@ -244,8 +244,14 @@ const SentryEventSchema = z.object({
   dateReceived: z.string().nullish(),
   platform: z.string().nullish(),
   release: z.union([z.string(), SentryReleaseObjectSchema]).nullish(),
-  tags: z.array(z.object({ key: z.string(), value: z.string().nullish() })).default([]),
-  entries: z.array(z.object({ type: z.string(), data: z.unknown() })).default([])
+  tags: z
+    .array(z.object({ key: z.string(), value: z.string().nullish() }))
+    .nullish()
+    .transform((v) => v ?? []),
+  entries: z
+    .array(z.object({ type: z.string(), data: z.unknown() }))
+    .nullish()
+    .transform((v) => v ?? [])
 })
 
 const SentryFrameSchema = z.object({
@@ -268,10 +274,18 @@ const SentryExceptionEntrySchema = z.object({
         type: z.string().nullish(),
         value: z.string().nullish(),
         module: z.string().nullish(),
-        stacktrace: z.object({ frames: z.array(SentryFrameSchema).default([]) }).nullish()
+        stacktrace: z
+          .object({
+            frames: z
+              .array(SentryFrameSchema)
+              .nullish()
+              .transform((v) => v ?? [])
+          })
+          .nullish()
       })
     )
-    .default([])
+    .nullish()
+    .transform((v) => v ?? [])
 })
 
 const SentryBreadcrumbsEntrySchema = z.object({
@@ -283,22 +297,20 @@ const SentryBreadcrumbsEntrySchema = z.object({
         category: z.string().nullish(),
         level: z.string().nullish(),
         message: z.string().nullish(),
-        data: z.record(z.string(), z.unknown()).nullish()
+        data: z.unknown().optional()
       })
     )
-    .default([])
+    .nullish()
+    .transform((v) => v ?? [])
 })
 
 const SentryRequestEntrySchema = z.object({
   method: z.string().nullish(),
   url: z.string().nullish(),
-  query: z.union([z.string(), z.array(z.tuple([z.string(), z.string().nullish()]))]).nullish(),
-  headers: z
-    .union([
-      z.array(z.tuple([z.string(), z.string().nullish()])),
-      z.record(z.string(), z.unknown())
-    ])
+  query: z
+    .union([z.string(), z.array(z.array(z.unknown())), z.record(z.string(), z.unknown())])
     .nullish(),
+  headers: z.union([z.array(z.array(z.unknown())), z.record(z.string(), z.unknown())]).nullish(),
   data: z.unknown().optional()
 })
 
@@ -328,6 +340,9 @@ const PRIORITY_HEADERS = new Set([
   'x-forwarded-for',
   'cookie'
 ])
+
+/** Headers likely to carry credentials/tokens keep full width so Redactor sees the whole value. */
+const CREDENTIAL_HEADER_RE = /auth|token|jwt|key|secret|session|cookie/i
 
 const BREADCRUMB_DATA_KEYS = ['method', 'url', 'status_code', 'reason', 'from', 'to'] as const
 
@@ -528,7 +543,9 @@ export class SentryApi {
       issue_status: updated.status,
       assigned_to: updated.assignedTo
         ? clip(
-            updated.assignedTo.email ?? updated.assignedTo.name ?? updated.assignedTo.id ?? '',
+            updated.assignedTo.email ??
+              updated.assignedTo.name ??
+              (updated.assignedTo.id != null ? String(updated.assignedTo.id) : ''),
             80
           )
         : null,
@@ -592,7 +609,10 @@ function toIncidentSummary(issue: z.infer<typeof SentryIssueSchema>): IncidentSu
       : null,
     permalink: issue.permalink ?? null,
     unhandled: issue.isUnhandled ?? null,
-    errorType: issue.metadata?.type ? clip(issue.metadata.type, 100) : null
+    errorType:
+      issue.metadata && !Array.isArray(issue.metadata) && issue.metadata.type
+        ? clip(issue.metadata.type, 100)
+        : null
   }
 }
 
@@ -722,14 +742,15 @@ function trimBreadcrumbs(data: unknown): JsonValue[] {
       category: crumb.category ? clip(crumb.category, 60) : null,
       level: crumb.level ? clip(crumb.level, 20) : null
     }
-    if (crumb.type) entry.type = clip(crumb.type, 40)
+    if (crumb.type && crumb.type !== crumb.category) entry.type = clip(crumb.type, 40)
     if (crumb.message) entry.message = clip(crumb.message, MAX_BREADCRUMB_MSG_CHARS)
-    if (crumb.data) {
+    if (crumb.data && typeof crumb.data === 'object' && !Array.isArray(crumb.data)) {
+      const dataObj = crumb.data as Record<string, unknown>
       const compactData: Record<string, JsonValue> = {}
       let count = 0
       for (const key of BREADCRUMB_DATA_KEYS) {
         if (count >= 4) break
-        const val = crumb.data[key]
+        const val = dataObj[key]
         if (typeof val === 'string') {
           compactData[key] = clip(val, 120)
           count++
@@ -758,7 +779,7 @@ function trimTags(tags: Map<string, string>): Record<string, JsonValue> {
   for (const [key, val] of tags) {
     if (count >= MAX_TAGS) break
     if (key in out) continue
-    out[clip(key, 50)] = clip(val, 120)
+    out[clip(key, 40)] = clip(val, 40)
     count++
   }
   return out
@@ -773,8 +794,12 @@ function trimRequest(data: unknown): JsonValue {
   if (req.headers) {
     const pairs: Array<[string, string]> = Array.isArray(req.headers)
       ? req.headers
-          .filter((pair): pair is [string, string] => typeof pair[1] === 'string')
-          .map(([k, v]) => [k, v])
+          .filter(
+            (pair): pair is [string, string | number] =>
+              typeof pair[0] === 'string' &&
+              (typeof pair[1] === 'string' || typeof pair[1] === 'number')
+          )
+          .map(([k, v]) => [k, String(v)])
       : Object.entries(req.headers)
           .filter(([, v]) => typeof v === 'string' || typeof v === 'number')
           .map(([k, v]) => [k, String(v)])
@@ -789,7 +814,8 @@ function trimRequest(data: unknown): JsonValue {
       if (count >= MAX_REQUEST_HEADERS) break
       const k = clip(key, 60)
       if (k in headers) continue
-      headers[k] = clip(val, 200)
+      const keepFull = PRIORITY_HEADERS.has(key.toLowerCase()) || CREDENTIAL_HEADER_RE.test(key)
+      headers[k] = clip(val, keepFull ? 200 : 48)
       count++
     }
   }
@@ -798,7 +824,13 @@ function trimRequest(data: unknown): JsonValue {
   if (typeof req.query === 'string' && req.query) {
     query = clip(req.query, 200)
   } else if (Array.isArray(req.query) && req.query.length > 0) {
-    query = clip(req.query.map(([k, v]) => (v != null ? `${k}=${v}` : k)).join('&'), 200)
+    const parts = req.query
+      .filter((pair) => typeof pair[0] === 'string')
+      .map(([k, v]) => (v != null ? `${String(k)}=${String(v)}` : String(k)))
+    if (parts.length > 0) query = clip(parts.join('&'), 200)
+  } else if (req.query && typeof req.query === 'object') {
+    const parts = Object.entries(req.query).map(([k, v]) => (v != null ? `${k}=${String(v)}` : k))
+    if (parts.length > 0) query = clip(parts.join('&'), 200)
   }
 
   const out: Record<string, JsonValue> = {

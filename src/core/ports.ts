@@ -2,6 +2,7 @@
  * What the core needs from its host. The Electron main process provides the implementations;
  * tests use the fakes in `testing.ts`.
  */
+import type { ModelMessage } from 'ai'
 import type { JsonValue } from './json'
 
 /** Encrypted key/value storage for credentials. Values never reach logs or the model. */
@@ -85,6 +86,93 @@ export class MemoryPreferenceStore implements PreferenceStore {
   async set(key: string, value: JsonValue): Promise<void> {
     this.values.set(key, value)
   }
+}
+
+/** Valid investigation identifier: URL/filename safe, no path separators. */
+export const INVESTIGATION_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/
+
+/** Metadata for one saved incident investigation (returned by listings and postmortem headers). */
+export interface InvestigationSummary {
+  id: string
+  title: string
+  /** ISO 8601 timestamps. */
+  createdAt: string
+  updatedAt: string
+  /** Linked Sentry issue short ID or numeric ID, if observed during the investigation. */
+  sentryIssue: string | null
+  /** Linked GitHub repository (`owner/name`), if observed during the investigation. */
+  repo: string | null
+  /** Human-readable model description used in the latest run (e.g. "Offline demo"). */
+  model: string | null
+  /** Total number of sensitive values scrubbed from messages/tool results in this investigation. */
+  redactedCount: number
+  /** Distinct secret/PII categories scrubbed in this investigation. */
+  redactedLabels: string[]
+  /** Distinct untrusted external tools read during this investigation. */
+  untrustedSources: string[]
+  /** Number of messages stored in `messages`. */
+  messageCount: number
+}
+
+/** Full persisted investigation, including the already-redacted AI SDK message history. */
+export interface InvestigationRecord extends InvestigationSummary {
+  messages: ModelMessage[]
+}
+
+/** Durable storage for incident investigations (conversations + triage metadata). */
+export interface InvestigationStore {
+  /** Lists saved investigations, newest (`updatedAt`) first. */
+  list(limit?: number): Promise<InvestigationSummary[]>
+  /** Loads one investigation by ID, or undefined when not found. */
+  get(id: string): Promise<InvestigationRecord | undefined>
+  /** Creates or updates an investigation. */
+  save(record: InvestigationRecord): Promise<void>
+  /** Removes an investigation by ID (no-op if not found). */
+  delete(id: string): Promise<void>
+}
+
+export class MemoryInvestigationStore implements InvestigationStore {
+  private readonly records = new Map<string, InvestigationRecord>()
+
+  async list(limit = 50): Promise<InvestigationSummary[]> {
+    return [...this.records.values()]
+      .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt) || b.id.localeCompare(a.id))
+      .slice(0, Math.max(0, limit))
+      .map((record) => summarizeInvestigation(record))
+  }
+
+  async get(id: string): Promise<InvestigationRecord | undefined> {
+    const found = this.records.get(id)
+    return found ? cloneInvestigation(found) : undefined
+  }
+
+  async save(record: InvestigationRecord): Promise<void> {
+    this.records.set(record.id, cloneInvestigation(record))
+  }
+
+  async delete(id: string): Promise<void> {
+    this.records.delete(id)
+  }
+}
+
+export function summarizeInvestigation(record: InvestigationRecord): InvestigationSummary {
+  return {
+    id: record.id,
+    title: record.title,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    sentryIssue: record.sentryIssue,
+    repo: record.repo,
+    model: record.model,
+    redactedCount: record.redactedCount,
+    redactedLabels: [...record.redactedLabels],
+    untrustedSources: [...record.untrustedSources],
+    messageCount: record.messageCount
+  }
+}
+
+function cloneInvestigation(record: InvestigationRecord): InvestigationRecord {
+  return JSON.parse(JSON.stringify(record)) as InvestigationRecord
 }
 
 /** Minimal structured logger. Callers must never pass secrets or raw tokens. */

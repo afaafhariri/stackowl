@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useReducer, useRef } from 'react'
-import type { AgentApi, Decision } from '../../../shared/ipc-contract'
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
+import type { AgentApi, Decision, InvestigationDetail } from '../../../shared/ipc-contract'
 import {
   activeRunId,
   canSend,
   initialTranscript,
   isAwaiting,
   isBusy,
+  restoredToChatMessages,
   transcriptReducer,
   type Action,
   type Transcript
@@ -13,9 +14,13 @@ import {
 
 export interface Chat {
   transcript: Transcript
+  /** Active or restored investigation ID, or null on a blank new chat. */
+  conversationId: string | null
   send(text: string): boolean
   /** Starts a fresh conversation and immediately sends `text`; does nothing while busy. */
   startNew(text: string): boolean
+  /** Loads a previously saved investigation into the transcript; does nothing while busy. */
+  load(detail: InvestigationDetail): boolean
   stop(): void
   /** Starts a fresh conversation; does nothing while a run is working. */
   reset(): void
@@ -25,7 +30,8 @@ export interface Chat {
 
 export function useChat(agent: AgentApi): Chat {
   const [transcript, dispatch] = useReducer(transcriptReducer, initialTranscript)
-  // A new ID for each new chat; the old history stays in the service's memory.
+  const [conversationId, setConversationId] = useState<string | null>(null)
+  // A new ID for each new chat; saved history is persisted in InvestigationStore.
   const conversationIdRef = useRef<string | null>(null)
   const latestRef = useRef(transcript)
   useEffect(() => {
@@ -41,11 +47,11 @@ export function useChat(agent: AgentApi): Chat {
   useEffect(() => agent.onRunEvent((params) => apply({ type: 'event', params })), [agent, apply])
 
   const sendTo = useCallback(
-    (conversationId: string, text: string): boolean => {
+    (id: string, text: string): boolean => {
       if (!canSend(latestRef.current, text)) return false
       apply({ type: 'begin', text, id: crypto.randomUUID() })
       void agent
-        .startRun(conversationId, text.trim())
+        .startRun(id, text.trim())
         .then((result) =>
           apply(
             result.ok
@@ -60,7 +66,11 @@ export function useChat(agent: AgentApi): Chat {
 
   const send = useCallback(
     (text: string): boolean => {
-      conversationIdRef.current ??= crypto.randomUUID()
+      if (!conversationIdRef.current) {
+        const nextId = crypto.randomUUID()
+        conversationIdRef.current = nextId
+        setConversationId(nextId)
+      }
       return sendTo(conversationIdRef.current, text)
     },
     [sendTo]
@@ -71,10 +81,22 @@ export function useChat(agent: AgentApi): Chat {
       if (isBusy(latestRef.current) || !text.trim()) return false
       const nextId = crypto.randomUUID()
       conversationIdRef.current = nextId
+      setConversationId(nextId)
       apply({ type: 'reset' })
       return sendTo(nextId, text)
     },
     [apply, sendTo]
+  )
+
+  const load = useCallback(
+    (detail: InvestigationDetail): boolean => {
+      if (isBusy(latestRef.current)) return false
+      conversationIdRef.current = detail.id
+      setConversationId(detail.id)
+      apply({ type: 'load', messages: restoredToChatMessages(detail.messages) })
+      return true
+    },
+    [apply]
   )
 
   const stop = useCallback((): void => {
@@ -85,7 +107,8 @@ export function useChat(agent: AgentApi): Chat {
   const reset = useCallback((): void => {
     if (isBusy(latestRef.current)) return
     apply({ type: 'reset' })
-    conversationIdRef.current = crypto.randomUUID()
+    conversationIdRef.current = null
+    setConversationId(null)
   }, [apply])
 
   const answer = useCallback(
@@ -112,5 +135,5 @@ export function useChat(agent: AgentApi): Chat {
     [agent, apply]
   )
 
-  return { transcript, send, startNew, stop, answer, reset }
+  return { transcript, conversationId, send, startNew, load, stop, answer, reset }
 }

@@ -64,6 +64,14 @@ describe('IPC handlers', () => {
       [Channels.listIncidents, { sort: 'invalid' }],
       [Channels.listIncidents, { limit: 100 }],
       [Channels.listIncidents, { extra: true }],
+      [Channels.listInvestigations, { limit: 0 }],
+      [Channels.listInvestigations, { limit: 101 }],
+      [Channels.listInvestigations, { extra: true }],
+      [Channels.getInvestigation, { id: '../escape' }],
+      [Channels.getInvestigation, {}],
+      [Channels.deleteInvestigation, { id: 'a/b' }],
+      [Channels.exportPostmortem, { conversationId: '../bad' }],
+      [Channels.exportPostmortem, { conversationId: 'c1', mode: 'pdf' }],
       [Channels.settings, { unexpected: 1 }],
       [Channels.cancelRun, 'r']
     ] as const
@@ -141,6 +149,79 @@ describe('IPC handlers', () => {
         project: 'checkout-api'
       }
     })
+  })
+
+  it('lists, loads, deletes investigations and exports postmortems with optional save hook', async () => {
+    const savedDocs: string[] = []
+    const events: RunEventParams[] = []
+    const service = new AgentService({
+      config: { provider: 'mock' },
+      registry: new ToolRegistry(),
+      secrets: new MemorySecretStore(),
+      clock: fixedClock,
+      logger: silentLogger,
+      model: MockModel.echo({ delayMs: 0 }),
+      onEvent: (e) => events.push(e)
+    })
+    const handlers = createHandlers(
+      service,
+      { version: '1.2.3', configError: null },
+      {
+        savePostmortem: async (doc) => {
+          savedDocs.push(doc.filename)
+          return { saved: true, filePath: `/tmp/${doc.filename}` }
+        }
+      }
+    )
+
+    await handlers[Channels.startRun]({
+      conversationId: 'inv-ipc-1',
+      text: 'Investigate CHECKOUT-412'
+    })
+    await new Promise((r) => setTimeout(r, 50))
+
+    const listed = await handlers[Channels.listInvestigations](undefined)
+    expect(listed).toMatchObject({
+      ok: true,
+      value: [expect.objectContaining({ id: 'inv-ipc-1', sentryIssue: 'CHECKOUT-412' })]
+    })
+
+    const detail = await handlers[Channels.getInvestigation]({ id: 'inv-ipc-1' })
+    expect(detail).toMatchObject({
+      ok: true,
+      value: expect.objectContaining({
+        id: 'inv-ipc-1',
+        messages: [
+          expect.objectContaining({ role: 'user', text: 'Investigate CHECKOUT-412' }),
+          expect.objectContaining({ role: 'assistant' })
+        ]
+      })
+    })
+
+    const exported = await handlers[Channels.exportPostmortem]({
+      conversationId: 'inv-ipc-1',
+      mode: 'save'
+    })
+    expect(exported).toMatchObject({
+      ok: true,
+      value: expect.objectContaining({
+        investigationId: 'inv-ipc-1',
+        saved: true,
+        filePath: expect.stringContaining('checkout-412.md')
+      })
+    })
+    expect(savedDocs).toHaveLength(1)
+
+    const mdOnly = await handlers[Channels.exportPostmortem]({
+      conversationId: 'inv-ipc-1',
+      mode: 'markdown'
+    })
+    expect(mdOnly).toMatchObject({ ok: true, value: expect.objectContaining({ saved: false }) })
+    expect(savedDocs).toHaveLength(1)
+
+    const del = await handlers[Channels.deleteInvestigation]({ id: 'inv-ipc-1' })
+    expect(del).toEqual({ ok: true, value: null })
+    expect(await handlers[Channels.listInvestigations](undefined)).toEqual({ ok: true, value: [] })
   })
 
   it('explain why when the agent could not start', async () => {

@@ -1,6 +1,18 @@
-import { ArrowUp, EyeOff, GitBranch, Play, RotateCcw, ShieldAlert, Square } from 'lucide-react'
-import { useEffect, useRef, useLayoutEffect, useState } from 'react'
-import type { Decision } from '../../../shared/ipc-contract'
+import {
+  ArrowUp,
+  ChevronDown,
+  EyeOff,
+  GitBranch,
+  History,
+  Play,
+  Plus,
+  RotateCcw,
+  ShieldAlert,
+  Square,
+  Trash2
+} from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { Decision, InvestigationSummary } from '../../../shared/ipc-contract'
 import type { Chat as ChatState } from '../state/useChat'
 import { isBusy, type ChatMessage } from '../state/transcript'
 import { Markdown } from './Markdown'
@@ -14,12 +26,20 @@ const SUGGESTIONS = [
 
 export function Chat({
   chat,
-  disabled
+  disabled,
+  investigations = [],
+  onSelectInvestigation,
+  onDeleteInvestigation,
+  onNewInvestigation
 }: {
   chat: ChatState
   disabled: boolean
+  investigations?: InvestigationSummary[]
+  onSelectInvestigation?: (id: string) => void
+  onDeleteInvestigation?: (id: string) => void
+  onNewInvestigation?: () => void
 }): React.JSX.Element {
-  const { transcript } = chat
+  const { transcript, conversationId } = chat
   const busy = isBusy(transcript)
   const bottomRef = useRef<HTMLDivElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -50,6 +70,16 @@ export function Chat({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      {investigations.length > 0 && onSelectInvestigation && (
+        <InvestigationSwitcher
+          items={investigations}
+          activeId={conversationId}
+          busy={busy}
+          onSelect={onSelectInvestigation}
+          onDelete={onDeleteInvestigation}
+          onNew={onNewInvestigation}
+        />
+      )}
       <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto">
         {transcript.messages.length === 0 ? (
           <EmptyState onPick={(text) => send(text)} disabled={disabled} />
@@ -268,6 +298,157 @@ function Composer({
       <p className="mt-2 text-center text-xs text-muted">
         Enter to send · Shift+Enter for a new line
       </p>
+    </div>
+  )
+}
+
+function InvestigationSwitcher({
+  items,
+  activeId,
+  busy,
+  onSelect,
+  onDelete,
+  onNew
+}: {
+  items: InvestigationSummary[]
+  activeId: string | null
+  busy: boolean
+  onSelect: (id: string) => void
+  onDelete?: (id: string) => void
+  onNew?: () => void
+}): React.JSX.Element {
+  const [open, setOpen] = useState(false)
+  const containerRef = useRef<HTMLDivElement>(null)
+  const active = items.find((item) => item.id === activeId)
+
+  useEffect(() => {
+    if (!open) return
+    const onPointerDown = (event: MouseEvent): void => {
+      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+        setOpen(false)
+      }
+    }
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') setOpen(false)
+    }
+    window.addEventListener('mousedown', onPointerDown)
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [open])
+
+  return (
+    <div
+      ref={containerRef}
+      className="relative flex items-center justify-between gap-2 border-b border-line bg-panel/60 px-4 py-2"
+    >
+      <button
+        type="button"
+        aria-label="Switch investigation"
+        aria-expanded={open}
+        disabled={busy}
+        onClick={() => setOpen((prev) => !prev)}
+        className="flex min-w-0 items-center gap-2 rounded-lg px-2 py-1 text-left text-xs text-ink transition-colors hover:bg-hover disabled:opacity-50"
+      >
+        <History className="size-3.5 shrink-0 text-muted" aria-hidden />
+        <span className="truncate font-medium">
+          {active ? active.title : `Saved investigations (${items.length})`}
+        </span>
+        {active?.sentryIssue && (
+          <span className="shrink-0 rounded bg-card px-1.5 py-0.5 font-mono text-[11px] text-muted">
+            {active.sentryIssue}
+          </span>
+        )}
+        <ChevronDown
+          className={`size-3.5 shrink-0 text-muted transition-transform ${open ? 'rotate-180' : ''}`}
+          aria-hidden
+        />
+      </button>
+
+      {active && active.redactedCount > 0 && (
+        <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-warn/30 bg-warn/10 px-2 py-0.5 text-[11px] text-warn">
+          <EyeOff className="size-3" aria-hidden />
+          {active.redactedCount} redacted
+        </span>
+      )}
+
+      {open && (
+        <div
+          role="region"
+          aria-label="Saved investigations"
+          className="absolute top-full left-4 z-20 mt-1 w-96 max-w-[calc(100%-2rem)] overflow-hidden rounded-xl border border-line bg-panel shadow-xl"
+        >
+          {onNew && (
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false)
+                onNew()
+              }}
+              className="flex w-full items-center gap-2 border-b border-line px-3 py-2 text-left text-xs font-medium text-accent transition-colors hover:bg-hover"
+            >
+              <Plus className="size-3.5" aria-hidden />
+              New investigation
+            </button>
+          )}
+          <ul className="max-h-72 divide-y divide-line overflow-y-auto">
+            {items.map((item) => {
+              const selected = item.id === activeId
+              return (
+                <li
+                  key={item.id}
+                  className={`flex items-start gap-2 px-3 py-2 transition-colors ${
+                    selected ? 'bg-accent-soft/60' : 'hover:bg-hover'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpen(false)
+                      onSelect(item.id)
+                    }}
+                    className="min-w-0 flex-1 text-left"
+                  >
+                    <div className="truncate text-xs font-medium text-ink">{item.title}</div>
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-muted">
+                      {item.sentryIssue && (
+                        <span className="rounded bg-card px-1.5 py-0.5 font-mono">
+                          {item.sentryIssue}
+                        </span>
+                      )}
+                      {item.repo && <span className="truncate font-mono">{item.repo}</span>}
+                      {item.redactedCount > 0 && (
+                        <span className="text-warn">{item.redactedCount} redacted</span>
+                      )}
+                      <span>
+                        {new Date(item.updatedAt).toLocaleDateString(undefined, {
+                          month: 'short',
+                          day: 'numeric'
+                        })}
+                      </span>
+                    </div>
+                  </button>
+                  {onDelete && (
+                    <button
+                      type="button"
+                      aria-label={`Delete investigation ${item.title}`}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        onDelete(item.id)
+                      }}
+                      className="rounded p-1 text-muted transition-colors hover:bg-card hover:text-danger"
+                    >
+                      <Trash2 className="size-3.5" aria-hidden />
+                    </button>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+      )}
     </div>
   )
 }

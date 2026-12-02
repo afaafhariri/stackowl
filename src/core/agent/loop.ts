@@ -159,16 +159,16 @@ export async function runAgent(options: RunOptions): Promise<DoneReason> {
     throw modelErrorFrom(failure, modelId, provider)
   }
 
-  let response: Awaited<typeof result.response>
+  let responseMessages: Awaited<typeof result.responseMessages>
   let steps: Awaited<typeof result.steps>
   try {
-    ;[response, steps] = await Promise.all([result.response, result.steps])
+    ;[responseMessages, steps] = await Promise.all([result.responseMessages, result.steps])
   } catch (error) {
     if (signal.aborted) throw new RunCancelledError('The run was stopped.')
     runtime.logger.warn('model call failed', { error: describe(error) })
     throw modelErrorFrom(error, modelId, provider)
   }
-  history.push(...response.messages)
+  history.push(...responseMessages)
   const last = steps.at(-1)
   if (last?.finishReason !== 'tool-calls') return 'stop'
   if (await budgetReached({ steps })) return 'token_limit'
