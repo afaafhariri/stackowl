@@ -2,7 +2,7 @@
 
 **Local-First, Security-Hardened Incident Triage Agent** powered by **Sentry**, **GitHub**, and **Gemini**.
 
-[![CI](https://github.com/afaafhariri/productivity-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/afaafhariri/productivity-agent/actions/workflows/ci.yml)
+[![CI](https://github.com/afaafhariri/stackowl/actions/workflows/ci.yml/badge.svg)](https://github.com/afaafhariri/stackowl/actions/workflows/ci.yml)
 
 StackOwl is a cross-platform desktop workbench for on-call engineers and backend/platform developers. It pulls active Sentry production errors, deterministically correlates stack frames to recent GitHub commits and diffs, gates every external write behind a taint-aware approval flow, and exports an auditable Markdown postmortem—without sending raw credentials or untrusted prompts unchecked to an LLM.
 
