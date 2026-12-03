@@ -1,10 +1,12 @@
-appId: dev.afaafhariri.personal-productivity-agent
-productName: Personal Productivity Agent
+appId: dev.afaafhariri.stackowl
+productName: StackOwl
 directories:
   buildResources: build
 files:
   - '!**/.vscode/*'
   - '!src/*'
+  - '!docs/*'
+  - '!scripts/*'
   - '!electron.vite.config.{js,ts,mjs,cjs}'
   - '!{.eslintcache,eslint.config.mjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,README.md,DEVELOPMENT.md}'
   - '!{.env,.env.*,.npmrc,pnpm-lock.yaml}'
@@ -17,7 +19,7 @@ mac:
 dmg:
   artifactName: ${name}-${version}.${ext}
 win:
-  executableName: personal-productivity-agent
+  executableName: stackowl
 nsis:
   artifactName: ${name}-${version}-setup.${ext}
   shortcutName: ${productName}

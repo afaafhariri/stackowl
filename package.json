@@ -1,7 +1,7 @@
 {
-  "name": "personal-productivity-agent",
-  "version": "0.2.0",
-  "description": "Local-first desktop agent for developers",
+  "name": "stackowl",
+  "version": "1.0.0",
+  "description": "Local-first, security-hardened incident triage agent for Sentry and GitHub",
   "main": "./out/main/index.js",
   "author": "Afaaf Hariri",
   "engines": {

@@ -17,7 +17,7 @@ import { JsonFilePreferenceStore } from './preferences'
 import { SafeStorageSecretStore } from './secrets'
 import { applyAppHardening } from './security'
 
-const APP_ID = 'dev.afaafhariri.personal-productivity-agent'
+const APP_ID = 'dev.afaafhariri.stackowl'
 
 /** Logs go to stderr as one line each. Callers never pass secrets. */
 const logger: Logger = {
@@ -77,6 +77,7 @@ function startAgent(): { service: AgentService | null; info: AgentInfo } {
 
 function createWindow(): void {
   mainWindow = new BrowserWindow({
+    title: 'StackOwl',
     width: 1100,
     height: 760,
     minWidth: 720,

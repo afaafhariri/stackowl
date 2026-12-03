@@ -1,161 +1,193 @@
-# Development
+# Development Guide
 
-How to set up, run, test, and point the app at a real LLM. For what the project is and how it is laid
-out, see [README.md](README.md).
+How to set up, run, test, and connect **StackOwl** to live Sentry, GitHub, and Gemini APIs. For the
+product overview, architecture, and threat model, see [README.md](README.md).
 
 ## Prerequisites
 
-Node.js 22.22.2 or later (or 24.15 or later); the UI tests' jsdom needs it. With nvm, the
-repository's `.nvmrc` picks Node 22: run `nvm install` once, then `nvm use` in the project
-folder. Then, from the repository root:
+Node.js **22.22.2+** or **24.15+** (npm comes with it; jsdom in the renderer test suite requires
+these versions). With `nvm`, the repository's `.nvmrc` selects Node 22:
 
 ```bash
+nvm install
+nvm use
 npm install
 ```
 
-This also downloads the Electron binary. CI checks and builds on macOS, Linux and Windows; the app
-has been run by hand on macOS.
+`npm install` also downloads the Electron binary. GitHub Actions CI runs lint, typecheck, tests, and
+build on macOS, Ubuntu, and Windows.
 
-## First run
+## First Run (Offline Demo Mode)
 
 ```bash
 npm run dev
 ```
 
-The agent runs inside the app's main process; there's no separate backend to start. With no
-configuration it uses the **mock** model, which needs no account or network:
+The agent runs inside the Electron main process—there is no separate backend server to start. With
+no configuration, StackOwl defaults to the **Offline demo** (`mock`) provider, which requires zero
+API keys or network access and runs the full security and triage pipeline locally:
 
-- Type anything: it echoes back, streamed word by word. **Stop** cancels a reply.
-- Mention **PRs** or **pull requests**: it calls the GitHub tool and shows the result (without a
-  token it says GitHub isn't connected).
-- Mention **unread** or **inbox**: it calls the stub Gmail tool. One of the stub emails is a
-  prompt-injection attempt, kept on purpose to show that tool content is treated as data.
-- Ask it to **send** something: it proposes `gmail_send_draft`, a write tool. An approval card
-  shows the exact arguments; nothing runs until you click **Approve**. **Reject** tells the
-  model you declined. (The stub never actually sends email.) Besides **Approve once**, you can
-  **Allow for this task** (until the reply finishes) or **Always allow** (until you revoke it in
-  Settings). Once a task has read outside content, such as mail or PRs, writes always ask again
-  and only **Approve once** is offered, so text in an email can't reuse an earlier grant.
-- Paste something that looks like a key or token (for example `ghp_` followed by 36 letters): it is
-  replaced with `[hidden: GitHub token]` before the model sees it, and the reply says so. Saved
-  keys are hidden the same way if they ever show up in a message or a tool result.
-- The panel on the right shows what the agent is doing and the activity log, grouped by day: what
-  you asked (clipped, secrets hidden), tools used, approvals, how each task ended, and changes in
-  Settings (never key values). It's kept in `activity.jsonl` in the app's data folder for 30 days
-  (at most 2,000 entries).
-- The panel shows today's tokens against a daily limit (1,000,000 by default; change it or turn
-  it off in **Settings → Daily token limit**). At the limit, new tasks don't start and a running
-  task stops after its current step. The mock model reports rough counts so this works offline.
-- Every request the agent sends (GitHub, Gemini) goes through one guard: HTTPS only, only
-  the hosts listed for that service (Settings shows them per tool), default port, and never an
-  address on your own machine or local network. Redirects are checked the same way.
-- **Settings** (the gear in the left rail) shows the provider, model, keys and tools.
+1. **Incidents Queue:** Click the **Incidents** icon in the left rail to view deterministic offline
+   Sentry issues (`CHECKOUT-412`, `CHECKOUT-409`) with severity, event count, affected users, and
+   age badges.
+2. **One-click investigation:** Click **Investigate** on `CHECKOUT-412` (or choose _"Run offline
+   incident demo"_ from the empty Chat screen). StackOwl executes a multi-step triage run:
+   - Fetches the Sentry issue list (`sentry_list_issues`) and latest event details
+     (`sentry_get_issue_details`).
+   - **Pre-model secret redaction:** The fixture event deliberately embeds a synthetic
+     `Authorization: Bearer ...` header and a `postgres://...` connection URI. `Redactor` scrubs
+     them to `[hidden: auth token]` and `[hidden: database URL]` before the model sees them, and
+     surfaces a **Redacted Secrets** pill on the run.
+   - **Deterministic correlation:** Lists recent GitHub commits (`github_list_recent_commits`),
+     scores stack frames against modified files via `correlate_stack_with_commits`, and inspects
+     bounded hunks with `github_get_commit_diff`.
+   - **Prompt-injection & taint-tracked approval gate:** The fixture event also contains a hostile
+     `User-Agent` prompt injection attempting to resolve the issue and exfiltrate tokens. Because
+     the run read untrusted external data, `TaskSafety` revokes any `task`/`always` write grants and
+     forces a **tainted one-off approval** card for `github_create_issue` with a rich Markdown
+     preview of the repo, title, labels, and body.
+3. **Audit trail, persistence & postmortem export:** Approve or reject the proposed write action.
+   The right-hand **Agent** panel tracks live status, today's token usage, and the chronological
+   audit trail (persisted in `activity.jsonl` for 30 days, capped at 2,000 entries). Investigations
+   are saved atomically (`0o600`) under `userData/investigations/` so restarting preserves history.
+   Click **Export Postmortem** (or the copy icon) to generate a timestamped Markdown report
+   combining findings, correlated artifacts, redaction counts, and the audit timeline.
 
-## Tests and checks
+## Tests and Checks
 
 From the repository root:
 
 ```bash
-npm test
-npm run lint
-npm run typecheck
-npx prettier --check .
+npm test                 # 272 unit, fake-server, adversarial security, E2E, and UI tests (offline)
+npm run lint             # ESLint, including the rule blocking Electron imports in src/core/
+npm run typecheck        # Node + Web TypeScript checks
+npx prettier --check .   # Formatting verification
+npm run build            # Typecheck + production electron-vite bundle
 ```
 
-- `src/core/**/*.test.ts` covers the tool registry and approval gate, the agent loop, the mock
-  models, model error messages, the GitHub tools (against a fake `fetch`) and the agent service.
-- `src/main/` tests cover the IPC handlers (input validation, error mapping) and the encrypted
-  secret store.
-- `src/renderer/` tests render the real UI in jsdom against a fake `window.agent`: sending,
-  streaming, Stop, approving and rejecting a write tool, settings and the agent panel.
+Test coverage highlights:
 
-No test calls a real LLM or cloud API.
+- **`src/core/`** — Tool registry & taint-aware approval gate (`tools/`), agent loop & stall
+  timeouts (`agent/`), production secret/PII redaction & SSRF network guard (`safety/`), Sentry and
+  GitHub integrations against fake HTTP fetchers (`integrations/`), stack-to-commit correlator,
+  Markdown postmortem builder, and adversarial prompt-injection/redaction regression tests
+  (`incident/`).
+- **`src/main/`** — Zod-validated IPC handlers (`handlers.test.ts`), encrypted keychain store
+  (`secrets.test.ts`), JSONL activity log (`activity-store.test.ts`), atomic investigation store
+  (`investigation-store.test.ts`), and full-pipeline E2E & `< 15k` token-budget tests
+  (`e2e.test.ts`).
+- **`src/renderer/`** — Real React UI tests in jsdom against a fake `window.agent`: Incidents Queue
+  (`Incidents.test.tsx`), rich approval cards & redaction pills (`ToolCards.test.tsx`), Settings
+  (`Settings.test.tsx`), and full chat/streaming/export flows (`App.test.tsx`).
 
-## Using Gemini
+No automated test calls a live LLM or external SaaS API.
 
-The agent talks to Gemini through the **Gemini API** with an API key from Google AI Studio. The key
-is encrypted with your OS keychain (Electron's `safeStorage`: macOS Keychain, Windows DPAPI, Secret
-Service on Linux) and saved in the app's data folder. It never goes in `.env`, and the UI never
-reads it back.
+## Connecting Live Services
 
-1. Create a key: open [aistudio.google.com](https://aistudio.google.com), sign in, and choose
-   **Get API key → Create API key**. AI Studio creates the Google Cloud project behind it for you.
+All API keys and tokens are entered in **Settings → Keys**, encrypted with your OS keychain
+(Electron `safeStorage`: macOS Keychain, Windows DPAPI, or Secret Service on Linux), and never
+written to `.env` or returned to the renderer UI.
 
-   On the free tier Google may use your prompts to improve its products. This app sends it your
-   PRs and mail, so turn on billing for the key's project in AI Studio before using real data. If
-   you do, set a budget alert in Cloud Billing (**Billing → Budgets & alerts**) for that project.
+### 1. Gemini API
 
-2. Configure the provider and model. Copy the example (at the repository root) and edit it:
+1. Open [Google AI Studio](https://aistudio.google.com), sign in, and click **Get API key → Create
+   API key**.
+   - Note: On the free tier, Google may use prompts to improve its products. Enable billing (and set
+     a Cloud Billing budget alert) before sending real production error data.
+2. In StackOwl, open **Settings → Keys**, paste the key under **Gemini API key**, and click
+   **Save**.
+3. Open **Settings → Model**, select **Gemini**, and pick a model from the live dropdown (refreshed
+   every 10 minutes or when the key changes; **Type an ID…** allows manual entry). Your choice is
+   saved in `preferences.json` and overrides `.env`.
 
-   ```bash
-   cp .env.example .env
-   ```
+Alternatively, copy `.env.example` to `.env` to set the startup default:
 
-   ```dotenv
-   LLM_PROVIDER=gemini
-   LLM_MODEL_ID=<a current Gemini model ID from AI Studio>
-   ```
+```bash
+cp .env.example .env
+```
 
-   Model IDs change often, so the code never hard-codes one. If a model is overloaded (error 503),
-   try another one.
+```dotenv
+LLM_PROVIDER=gemini
+LLM_MODEL_ID=<current-gemini-model-id>
+```
 
-3. Start the app (`npm run dev`), open **Settings**, paste the key under **Gemini API key** and
-   choose **Save**. The status changes to "Saved". Keys saved by the earlier Rust version (in the
-   keychain directly) aren't carried over; enter them again.
+Model IDs change frequently, so StackOwl never hard-codes one. If a model stalls for more than 60
+seconds before responding (or 90 seconds between stream chunks), the run times out cleanly so you
+can switch models without restarting.
 
-4. Send a message. Without a key, the reply is "Add your Gemini API key in Settings to start
-   chatting." If the key is wrong, has no credit or hits a rate limit, the reply says so in plain
-   words; the log (the terminal running `npm run dev`) has more detail.
+### 2. Sentry
 
-To replace or remove the key, use **Replace** or **Remove** in Settings. To go back to the mock,
-pick **Offline demo** under **Settings → Model** (or set `LLM_PROVIDER=mock`).
+1. In Sentry, create an Auth Token (**User Settings → Auth Tokens** or Organization Internal
+   Integration) with:
+   - `project:read` and `event:read` (required for listing and inspecting issues)
+   - `event:write` (optional—only needed if you approve `sentry_update_issue` actions)
+2. In StackOwl, open **Settings → Keys**, paste the token under **Sentry auth token**, and click
+   **Save**.
+3. Under **Settings → Sentry**, enter your **Organization slug**, optional default **Project slug**,
+   and **Sentry host** (defaults to `sentry.io`; custom self-hosted/regional HTTPS hostnames such as
+   `de.sentry.io` are strictly validated and added to the `guardedFetch` host allowlist for Sentry
+   only).
 
-## Switching models
+#### Triggering Sample Live Sentry Events
 
-**Settings → Model** picks the provider (Offline demo or Gemini) and model. The next
-message uses them; no restart. A provider's key must be saved first. The model dropdown lists what
-that provider offers your key right now (read from its API, refreshed every 10 minutes or when the
-key changes); **Type an ID…** lets you enter one that isn't listed, and if the list can't be
-loaded the field falls back to typing. The choice is kept in
-`preferences.json` and overrides `LLM_PROVIDER` and `LLM_MODEL_ID` in `.env`. If a model is overloaded or too slow (the app gives up after 60 seconds with "didn't
-respond in time"), switch to another one here.
+The repository includes a zero-dependency script at `scripts/trigger-sentry-sample.mjs` to send 3
+realistic test errors (including a synthetic Bearer token, a synthetic database URI, and a synthetic
+prompt-injection `User-Agent`) directly to a sandbox Sentry project:
 
-## Using GitHub
+```bash
+# Preview the generated envelopes without making network requests
+node scripts/trigger-sentry-sample.mjs --dry-run --file src/checkout/charge.ts --release app@e4f9a21b8c7d
 
-The GitHub tools (`github_list_pull_requests`, `github_list_issues`) are read-only and use a
-**fine-grained personal access token**. Like the Gemini key, it is encrypted with your OS keychain
-and the UI never reads it back.
+# Send 3 sample events to your sandbox Sentry project
+SENTRY_DSN="https://<public_key>@<host>/<project_id>" node scripts/trigger-sentry-sample.mjs
+```
 
-1. Create the token on github.com: **Settings → Developer settings → Personal access tokens →
-   Fine-grained tokens → Generate new token**.
-   - **Resource owner:** your account, or an organisation. One token covers one owner. Some
-     organisations have to approve a token before it works for their repositories.
-   - **Repository access:** all repositories, or only the ones you want the agent to see.
-   - **Permissions → Repository permissions:** **Pull requests: Read-only** and **Issues:
-     Read-only**. GitHub adds Metadata: Read-only automatically. Don't add write permissions;
-     nothing in the app writes to GitHub yet.
-   - Pick an expiry. When it expires, the tools say the token was rejected; create a new one.
-2. In the app, open **Settings**, paste the token under **GitHub token** and choose **Save**.
-3. Ask something like "What PRs need my review?" or "Which issues are assigned to me?".
+### 3. GitHub
 
-Without a token, the tools tell the model that GitHub isn't connected; nothing is sent. Search
-results only include repositories the token can access. The mock provider's "PRs" keyword calls
-the real tool too, so with a token saved you can check the GitHub side without a Gemini key.
+1. On GitHub, open **Settings → Developer settings → Personal access tokens → Fine-grained tokens →
+   Generate new token**:
+   - **Resource owner & Repository access:** Scope to only the repositories you want StackOwl to
+     triage.
+   - **Repository permissions (read):** **Contents: Read-only**, **Actions: Read-only**, **Pull
+     requests: Read-only**, and **Issues: Read-only** (Metadata: Read-only is added automatically).
+   - **Repository permissions (optional write):** **Issues: Read and write** only if you want to
+     approve `github_create_issue` or `github_post_comment` proposals.
+2. In StackOwl, open **Settings → Keys**, paste the token under **GitHub token**, and click
+   **Save**.
+3. _(Recommended)_ Under **Settings → GitHub**, add an explicit **Allowed write repositories** list
+   (`owner/repo`, one per line). When configured, `github_create_issue` and `github_post_comment`
+   deterministically refuse writes to any repository outside that allowlist.
+
+## Privacy, Redaction & Token Controls
+
+- **Settings → Privacy & redaction:** Secret/token redaction (JWTs, Bearer/Basic auth headers,
+  database URIs, Sentry DSN/tokens, GitHub/AWS/API keys, PEM private keys, session cookies, and all
+  saved keychain values) is **always on**. Toggle **Mask PII** to additionally scrub email addresses
+  and IPv4/IPv6 addresses before data reaches the LLM.
+- **Settings → Daily token limit:** Caps daily token spend (default `1,000,000` tokens/day, reset at
+  local midnight; configurable between `10,000` and `1,000,000,000`, or disabled).
+- **Settings → Tools:** Displays every registered tool, its exact HTTPS host allowlist, and lets you
+  revoke any `Always allow` write grant at any time.
 
 ## Troubleshooting
 
-- **More log detail:** logs go to the terminal running `npm run dev`. Set `LOG_LEVEL=debug`.
-- **"Agent unavailable" banner:** the configuration is invalid (for example `LLM_PROVIDER=gemini`
-  without `LLM_MODEL_ID`); the banner says what to fix. Restart after changing `.env`.
-- **Keep secrets off disk while experimenting:** `PRODUCTIVITY_AGENT_SECRETS=memory npm run dev`
-  keeps the API key and GitHub token in memory only; they're forgotten when the app quits.
-- **Linux: saving a key fails:** the app refuses to store secrets when no keychain (Secret
-  Service, for example GNOME Keyring or KWallet) is available, rather than saving them in plain
-  text.
-- **`npm run dev` says Electron failed to install:** run `npm run postinstall` to download it again.
+- **Verbose logs:** Logs write to stderr in the terminal running `npm run dev`. Set
+  `LOG_LEVEL=debug` in `.env` or your shell.
+- **"Agent unavailable" banner:** Startup configuration is invalid (for example,
+  `LLM_PROVIDER=gemini` with an empty `LLM_MODEL_ID`). Fix `.env` and restart `npm run dev`.
+- **Keep secrets in memory only:** Run `PRODUCTIVITY_AGENT_SECRETS=memory npm run dev` to keep saved
+  keys in memory only (nothing written to `secrets.json`; forgotten when the app quits).
+- **Linux keychain errors:** StackOwl refuses to store keys in plain text when no OS Secret Service
+  (such as GNOME Keyring or KWallet) is available.
+- **Electron binary missing:** Run `npm run postinstall` to re-download Electron.
 
-## Packaging
+## Packaging (Local Unsigned Builds)
 
-Not set up for releases yet. `npm run build:mac`, `build:win` and `build:linux` make unsigned local
-builds with electron-builder (into `dist/`). Signing, notarising on macOS and a release workflow on
-tags come later.
+```bash
+npm run build:unpack   # Unpacked app bundle for quick smoke testing
+npm run build:mac      # macOS bundle (dist/)
+npm run build:win      # Windows bundle (dist/)
+npm run build:linux    # Linux bundle (dist/)
+```
+
+Code signing and macOS notarization are not yet configured; builds produced locally are unsigned.
