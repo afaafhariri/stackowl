@@ -31,6 +31,12 @@ export function modelErrorFrom(
   }
   if (!APICallError.isInstance(error)) return new ModelError('The run failed. See logs.')
 
+  if (isUnsupportedToolCalling(error)) {
+    return new ModelError(
+      `${name}'s '${modelId}' model doesn't support tool calling. Pick another Gemini model in Settings.`
+    )
+  }
+
   const status = normalisedStatus(error, provider)
   if (status === 401 || status === 403) {
     return new ModelError(
@@ -44,7 +50,7 @@ export function modelErrorFrom(
   }
   if (status === 404) {
     return new ModelError(
-      `${name} doesn't have a model called '${modelId}' that your key can use. Set LLM_MODEL_ID to a current model and restart the app.`
+      `${name} doesn't have a model called '${modelId}' that your key can use. Choose a current model in Settings.`
     )
   }
   if (status === 413) {
@@ -78,6 +84,15 @@ function normalisedStatus(error: APICallError, provider: Provider): number {
   const body = (error.responseBody ?? '').toLowerCase()
   if (provider === 'gemini' && body.includes('api key')) return 401 // Gemini reports bad keys as 400.
   return status
+}
+
+function isUnsupportedToolCalling(error: APICallError): boolean {
+  const combined = `${error.message} ${error.responseBody ?? ''}`.toLowerCase()
+  return (
+    combined.includes('function calling is not enabled') ||
+    combined.includes('does not support function calling') ||
+    combined.includes('tool use is not supported')
+  )
 }
 
 function isTimeout(error: unknown): boolean {

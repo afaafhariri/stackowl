@@ -42,7 +42,25 @@ export class ModelListError extends Error {
   override readonly name = 'ModelListError'
 }
 
-/** Lists Gemini models that can chat (generateContent), newest-looking versions first. */
+/** Models that advertise generateContent on the Gemini API but do not support function calling. */
+const NON_TOOL_MODEL_PATTERNS = [
+  /^gemma-/i,
+  /^learnlm-/i,
+  /^nano-banana/i,
+  /^imagen-/i,
+  /^veo-/i,
+  /^aqa$/i,
+  /(?:^|-)tts(?:$|-)/i,
+  /(?:^|-)image(?:-|$)/i,
+  /(?:^|-)audio(?:-|$)/i,
+  /(?:^|-)robotics(?:-|$)/i
+]
+
+function supportsToolCalling(id: string): boolean {
+  return !NON_TOOL_MODEL_PATTERNS.some((pattern) => pattern.test(id))
+}
+
+/** Lists Gemini models that can chat and call tools, newest-looking Gemini versions first. */
 export async function listGeminiModels(
   apiKey: string,
   fetchFn: typeof fetch
@@ -59,13 +77,20 @@ export async function listGeminiModels(
     if (!body.success) throw new ModelListError('Gemini sent a model list the app could not read.')
     for (const m of body.data.models) {
       if (!m.supportedGenerationMethods?.includes('generateContent')) continue
-      add(models, m.name.replace(/^models\//, ''), m.displayName)
+      const id = m.name.replace(/^models\//, '')
+      if (!supportsToolCalling(id)) continue
+      add(models, id, m.displayName)
     }
     if (!body.data.nextPageToken) break
     token = body.data.nextPageToken
   }
-  // Google's order isn't by release; higher version numbers first is a good stand-in.
-  return models.sort((a, b) => b.id.localeCompare(a.id, 'en', { numeric: true }))
+  // Put Gemini models first, then higher version numbers first.
+  return models.sort((a, b) => {
+    const aGemini = a.id.startsWith('gemini-') ? 1 : 0
+    const bGemini = b.id.startsWith('gemini-') ? 1 : 0
+    if (aGemini !== bGemini) return bGemini - aGemini
+    return b.id.localeCompare(a.id, 'en', { numeric: true })
+  })
 }
 
 function add(models: ModelOption[], id: string, displayName: string | undefined): void {

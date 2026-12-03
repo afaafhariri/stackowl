@@ -99,4 +99,23 @@ describe('modelErrorFrom', () => {
     const error = modelErrorFrom(apiError(400, '{"error":{"message":"API key not valid"}}'), 'm')
     expect(error.message).toContain("didn't accept your API key")
   })
+
+  it('gives an actionable message when the chosen model does not support function calling', () => {
+    const unsupported = new APICallError({
+      message: 'Function calling is not enabled for this model',
+      url: 'u',
+      requestBodyValues: {},
+      statusCode: 400,
+      responseBody: '{"error":{"message":"Function calling is not enabled for this model"}}'
+    })
+    const retry = new RetryError({
+      message: 'Failed after 3 attempts',
+      reason: 'maxRetriesExceeded',
+      errors: [unsupported]
+    })
+    const error = modelErrorFrom(retry, 'gemma-3-27b-it')
+    expect(error).toBeInstanceOf(ModelError)
+    expect(error.message).toContain("doesn't support tool calling")
+    expect(error.message).toContain('Settings')
+  })
 })

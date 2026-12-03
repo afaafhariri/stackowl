@@ -31,6 +31,26 @@ describe('listGeminiModels', () => {
               displayName: 'Gemini 2.5 Flash',
               supportedGenerationMethods: ['generateContent']
             },
+            {
+              name: 'models/gemma-3-27b-it',
+              displayName: 'Gemma 3 27B',
+              supportedGenerationMethods: ['generateContent']
+            },
+            {
+              name: 'models/gemini-2.5-flash-preview-tts',
+              displayName: 'Gemini 2.5 Flash TTS',
+              supportedGenerationMethods: ['generateContent']
+            },
+            {
+              name: 'models/gemini-2.0-flash-preview-image-generation',
+              displayName: 'Gemini 2.0 Flash Image',
+              supportedGenerationMethods: ['generateContent']
+            },
+            {
+              name: 'models/nano-banana-pro-preview',
+              displayName: 'Nano Banana Pro',
+              supportedGenerationMethods: ['generateContent']
+            },
             { name: 'models/text-embedding-004', supportedGenerationMethods: ['embedContent'] },
             {
               name: 'models/gemini-10.0-pro',
