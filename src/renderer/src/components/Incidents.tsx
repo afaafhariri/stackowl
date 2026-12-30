@@ -1,21 +1,32 @@
 import {
   ArrowRight,
+  Check,
   Clock,
+  Code2,
+  Copy,
   ExternalLink,
+  History,
   Layers,
   RefreshCw,
+  Search,
   Settings as SettingsIcon,
   Siren,
+  Terminal,
   TriangleAlert,
   Users
 } from 'lucide-react'
+import { useMemo, useState } from 'react'
 import type {
   AgentApi,
   IncidentSummary,
+  InvestigationSummary,
   SentrySort,
   SentryStatsPeriod
 } from '../../../shared/ipc-contract'
 import { buildInvestigatePrompt, formatRelativeAge, useIncidents } from '../state/useIncidents'
+import { useResizablePane } from '../state/useResizablePane'
+import { SegmentedTabs, SelectField } from './Controls'
+import { ResizeHandle } from './ResizeHandle'
 
 const PERIODS: Array<{ value: SentryStatsPeriod; label: string }> = [
   { value: '1h', label: '1h' },
@@ -31,18 +42,30 @@ const SORTS: Array<{ value: SentrySort; label: string }> = [
   { value: 'new', label: 'Newest' }
 ]
 
-const compactCount = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 })
+type SeverityFilter = 'all' | 'critical' | 'unhandled'
+type InspectorTab = 'details' | 'prompt' | 'history'
 
-function levelBadgeClass(level: string | null): string {
+const compactCount = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 })
+const exactCount = new Intl.NumberFormat('en')
+
+function levelBadgeStyle(level: string | null): { pill: string; dot: string } {
   switch ((level ?? '').toLowerCase()) {
     case 'fatal':
-      return 'border-danger/40 bg-danger/15 text-danger'
+      return {
+        pill: 'bg-error-container text-on-error-container',
+        dot: 'bg-error'
+      }
     case 'error':
-      return 'border-warn/40 bg-warn/15 text-warn'
     case 'warning':
-      return 'border-warn/30 bg-warn/10 text-warn'
+      return {
+        pill: 'bg-warning-container text-on-warning-container',
+        dot: 'bg-warning'
+      }
     default:
-      return 'border-line bg-card text-muted'
+      return {
+        pill: 'bg-info-container text-on-info-container',
+        dot: 'bg-info'
+      }
   }
 }
 
@@ -55,21 +78,49 @@ function isSafeHttpsUrl(url: string | null): url is string {
   }
 }
 
+function formatTimestamp(iso: string | null): string {
+  if (!iso) return 'Unknown'
+  const ms = Date.parse(iso)
+  if (Number.isNaN(ms)) return iso
+  return new Date(ms).toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit'
+  })
+}
+
 export function Incidents({
   agent,
   busy,
   disabled,
+  investigations = [],
   onInvestigate,
+  onSelectInvestigation,
   onOpenSettings
 }: {
   agent: AgentApi
   busy: boolean
   disabled: boolean
+  investigations?: InvestigationSummary[]
   onInvestigate: (prompt: string) => void
+  onSelectInvestigation?: (id: string) => void
   onOpenSettings: () => void
 }): React.JSX.Element {
   const { data, loading, loadError, statsPeriod, sort, setStatsPeriod, setSort, refresh } =
     useIncidents(agent)
+
+  const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState<SeverityFilter>('all')
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>('details')
+  const [copiedPrompt, setCopiedPrompt] = useState(false)
+  const queuePane = useResizablePane({
+    storageKey: 'stackowl:pane:incidents-queue',
+    defaultWidth: 420,
+    minWidth: 300,
+    maxWidth: 680
+  })
 
   const subtitle =
     data?.status === 'ok'
@@ -78,69 +129,171 @@ export function Incidents({
         : data.org
       : 'Active Sentry issues ready for one-click triage'
 
+  const allIssues = useMemo(() => (data?.status === 'ok' ? data.issues : []), [data])
+
+  const filteredIssues = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    return allIssues.filter((issue) => {
+      if (filter === 'critical' && (issue.level ?? '').toLowerCase() !== 'fatal') return false
+      if (filter === 'unhandled' && !issue.unhandled) return false
+      if (!q) return true
+      return (
+        (issue.shortId ?? '').toLowerCase().includes(q) ||
+        issue.title.toLowerCase().includes(q) ||
+        (issue.culprit ?? '').toLowerCase().includes(q) ||
+        (issue.project ?? '').toLowerCase().includes(q)
+      )
+    })
+  }, [allIssues, filter, query])
+
+  const criticalCount = useMemo(
+    () => allIssues.filter((i) => (i.level ?? '').toLowerCase() === 'fatal').length,
+    [allIssues]
+  )
+  const unhandledCount = useMemo(() => allIssues.filter((i) => i.unhandled).length, [allIssues])
+
+  const selectedIssue =
+    filteredIssues.find((issue) => issue.id === selectedId) ?? filteredIssues[0] ?? null
+
+  const relatedInvestigations = useMemo(() => {
+    if (!selectedIssue) return []
+    const shortId = selectedIssue.shortId?.toLowerCase()
+    return investigations.filter(
+      (inv) =>
+        (shortId && inv.sentryIssue?.toLowerCase() === shortId) ||
+        inv.title.toLowerCase().includes(shortId ?? selectedIssue.id)
+    )
+  }, [investigations, selectedIssue])
+
+  const selectedPrompt =
+    selectedIssue && data?.status === 'ok'
+      ? buildInvestigatePrompt(selectedIssue, data.org, data.project)
+      : ''
+
+  const handleCopyPrompt = (): void => {
+    if (!selectedPrompt) return
+    void navigator.clipboard?.writeText(selectedPrompt).then(() => {
+      setCopiedPrompt(true)
+      window.setTimeout(() => setCopiedPrompt(false), 1800)
+    })
+  }
+
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto max-w-3xl space-y-6 px-6 py-8">
-        <header className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="text-2xl font-semibold tracking-tight">Incidents</h1>
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
+      {/* Left Column: Triage Queue */}
+      <section
+        aria-label="Incident triage queue"
+        style={{ '--pane-w': `${queuePane.width}px` } as React.CSSProperties}
+        className="flex min-h-0 w-full flex-col gap-4 border-b border-outline-variant bg-surface p-6 lg:w-[var(--pane-w)] lg:shrink-0 lg:overflow-y-auto lg:border-b-0"
+      >
+        {/* Queue Title + Demo Badge */}
+        <header className="flex flex-col gap-1">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-headline-lg text-on-surface">Incidents</h1>
               {data?.status === 'ok' && data.demo && (
-                <span className="badge border-accent/40 bg-accent-soft text-accent">
-                  Offline demo
+                <span className="badge bg-info-container text-on-info-container">
+                  <span className="size-1.5 rounded-full bg-info" aria-hidden />
+                  <span>Offline demo</span>
                 </span>
               )}
             </div>
-            <p className="mt-1 text-sm text-muted">{subtitle}</p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="flex items-center gap-1.5 text-xs text-muted">
-              <span className="sr-only">Time window</span>
-              <select
-                aria-label="Time window"
-                value={statsPeriod}
-                onChange={(e) => setStatsPeriod(e.target.value as SentryStatsPeriod)}
-                className="rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-ink outline-none focus:border-accent"
-              >
-                {PERIODS.map((p) => (
-                  <option key={p.value} value={p.value}>
-                    Last {p.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="flex items-center gap-1.5 text-xs text-muted">
-              <span className="sr-only">Sort incidents</span>
-              <select
-                aria-label="Sort incidents"
-                value={sort}
-                onChange={(e) => setSort(e.target.value as SentrySort)}
-                className="rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-ink outline-none focus:border-accent"
-              >
-                {SORTS.map((s) => (
-                  <option key={s.value} value={s.value}>
-                    Sort: {s.label}
-                  </option>
-                ))}
-              </select>
-            </label>
             <button
               type="button"
               onClick={refresh}
               disabled={loading}
               aria-label="Refresh incidents"
-              className="btn-secondary flex items-center gap-1.5 px-3 py-1.5 text-xs"
+              title="Refresh incidents"
+              className="btn-icon"
             >
-              <RefreshCw className={`size-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden />
-              Refresh
+              <RefreshCw className={`size-4 ${loading ? 'animate-spin' : ''}`} aria-hidden />
             </button>
           </div>
+          <p className="text-body-sm text-on-surface-variant">{subtitle}</p>
         </header>
 
+        {/* Search + Window/Sort Controls */}
+        <div className="flex flex-col gap-3">
+          <label className="relative flex items-center">
+            <span className="sr-only">Filter incidents</span>
+            <Search
+              className="pointer-events-none absolute left-3 size-4 text-on-surface-variant"
+              aria-hidden
+            />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Filter by ID, service, or file path..."
+              className="input-field w-full pl-9"
+            />
+          </label>
+
+          <div className="flex flex-col gap-2.5">
+            <SegmentedTabs
+              ariaLabel="Queue severity filter"
+              value={filter}
+              onChange={setFilter}
+              className="self-start"
+              options={[
+                {
+                  value: 'all',
+                  label: `All (${allIssues.length})`,
+                  measureKey: String(allIssues.length)
+                },
+                {
+                  value: 'critical',
+                  label: `Fatal (${criticalCount})`,
+                  measureKey: String(criticalCount)
+                },
+                {
+                  value: 'unhandled',
+                  label: `Unhandled (${unhandledCount})`,
+                  measureKey: String(unhandledCount)
+                }
+              ]}
+            />
+
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center">
+                <span className="sr-only">Time window</span>
+                <SelectField
+                  size="sm"
+                  aria-label="Time window"
+                  value={statsPeriod}
+                  onChange={(e) => setStatsPeriod(e.target.value as SentryStatsPeriod)}
+                >
+                  {PERIODS.map((p) => (
+                    <option key={p.value} value={p.value}>
+                      Last {p.label}
+                    </option>
+                  ))}
+                </SelectField>
+              </label>
+              <label className="flex items-center">
+                <span className="sr-only">Sort incidents</span>
+                <SelectField
+                  size="sm"
+                  aria-label="Sort incidents"
+                  value={sort}
+                  onChange={(e) => setSort(e.target.value as SentrySort)}
+                >
+                  {SORTS.map((s) => (
+                    <option key={s.value} value={s.value}>
+                      Sort: {s.label}
+                    </option>
+                  ))}
+                </SelectField>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        {/* Status / Alert Banners */}
         {busy && (
           <div
             role="status"
-            className="rounded-xl border border-accent/30 bg-accent-soft px-4 py-2.5 text-xs text-ink"
+            className="rounded-[8px] border border-info/30 bg-info-container px-4 py-2.5 text-body-sm text-on-info-container"
           >
             An investigation is already running in Chat. Wait for it to finish or stop it before
             starting another.
@@ -150,24 +303,24 @@ export function Incidents({
         {loadError && (
           <div
             role="alert"
-            className="flex items-center justify-between gap-3 rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger"
+            className="flex items-center justify-between gap-3 rounded-[8px] border border-error/30 bg-error-container px-4 py-3 text-body-sm text-on-error-container"
           >
             <span className="flex items-center gap-2">
               <TriangleAlert className="size-4 shrink-0" aria-hidden />
               {loadError}
             </span>
-            <button type="button" onClick={refresh} className="btn-secondary text-xs text-ink">
+            <button type="button" onClick={refresh} className="btn-secondary px-3 py-1 text-xs">
               Retry
             </button>
           </div>
         )}
 
         {loading && !data && !loadError && (
-          <div className="space-y-3" aria-label="Loading incidents">
-            {[0, 1].map((i) => (
+          <div className="flex flex-col gap-3" aria-label="Loading incidents">
+            {[0, 1, 2].map((i) => (
               <div
                 key={i}
-                className="h-28 animate-pulse rounded-xl border border-line bg-panel p-4"
+                className="h-28 animate-pulse rounded-[8px] border border-outline-variant bg-surface-lowest p-4"
               />
             ))}
           </div>
@@ -176,52 +329,63 @@ export function Incidents({
         {data?.status === 'error' && (
           <div
             role="alert"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-[8px] border border-error/30 bg-error-container px-4 py-3 text-body-sm text-on-error-container"
           >
             <span className="flex items-center gap-2">
               <TriangleAlert className="size-4 shrink-0" aria-hidden />
               {data.message}
             </span>
-            <button type="button" onClick={refresh} className="btn-secondary text-xs text-ink">
+            <button type="button" onClick={refresh} className="btn-secondary px-3 py-1 text-xs">
               Retry
             </button>
           </div>
         )}
 
         {(data?.status === 'not_connected' || data?.status === 'not_configured') && (
-          <section className="rounded-xl border border-line bg-panel p-6 text-center">
-            <div className="mx-auto flex size-10 items-center justify-center rounded-xl bg-card text-muted">
+          <section className="rounded-[8px] border border-outline-variant bg-surface-lowest p-6 text-center">
+            <div className="mx-auto flex size-10 items-center justify-center rounded-[8px] border border-outline-variant bg-surface-low text-on-surface-variant">
               <Siren className="size-5" aria-hidden />
             </div>
-            <h2 className="mt-3 text-base font-medium">Connect Sentry to load live incidents</h2>
-            <p className="mx-auto mt-1.5 max-w-md text-sm text-muted">{data.message}</p>
-            <button
-              type="button"
-              onClick={onOpenSettings}
-              className="btn-primary mt-4 inline-flex items-center gap-1.5"
-            >
+            <h2 className="mt-3 text-title-md text-on-surface">
+              Connect Sentry to load live incidents
+            </h2>
+            <p className="mx-auto mt-1.5 max-w-md text-body-sm text-on-surface-variant">
+              {data.message}
+            </p>
+            <button type="button" onClick={onOpenSettings} className="btn-primary mt-4">
               <SettingsIcon className="size-4" aria-hidden />
-              Open Settings
+              <span>Open Settings</span>
             </button>
           </section>
         )}
 
-        {data?.status === 'ok' && data.issues.length === 0 && (
-          <section className="rounded-xl border border-line bg-panel p-6 text-center">
-            <p className="text-sm font-medium">No unresolved incidents in this window.</p>
-            <p className="mt-1 text-xs text-muted">
+        {data?.status === 'ok' && allIssues.length === 0 && (
+          <section className="rounded-[8px] border border-outline-variant bg-surface-lowest p-6 text-center">
+            <p className="text-title-md text-on-surface">No unresolved incidents in this window.</p>
+            <p className="mt-1 text-body-sm text-on-surface-variant">
               Try expanding the time window above or refreshing the queue.
             </p>
           </section>
         )}
 
-        {data?.status === 'ok' && data.issues.length > 0 && (
-          <ul className="space-y-3" aria-label="Incident queue">
-            {data.issues.map((issue) => (
-              <IncidentRow
+        {data?.status === 'ok' && allIssues.length > 0 && filteredIssues.length === 0 && (
+          <section className="rounded-[8px] border border-outline-variant bg-surface-lowest p-6 text-center">
+            <p className="text-title-md text-on-surface">No matching incidents</p>
+            <p className="mt-1 text-body-sm text-on-surface-variant">
+              Clear the search filter or switch tabs to see all {allIssues.length} incidents.
+            </p>
+          </section>
+        )}
+
+        {data?.status === 'ok' && filteredIssues.length > 0 && (
+          <ul className="flex flex-col gap-3" aria-label="Incident queue">
+            {filteredIssues.map((issue) => (
+              <IncidentCard
                 key={issue.id}
                 issue={issue}
+                selected={selectedIssue?.id === issue.id}
                 disabled={busy || disabled}
+                onSelect={() => setSelectedId(issue.id)}
                 onInvestigate={() =>
                   onInvestigate(buildInvestigatePrompt(issue, data.org, data.project))
                 }
@@ -229,91 +393,395 @@ export function Incidents({
             ))}
           </ul>
         )}
-      </div>
+
+        {/* Queue Footer Count */}
+        {data?.status === 'ok' && allIssues.length > 0 && (
+          <div className="mt-auto flex items-center justify-between border-t border-outline-variant pt-3 text-body-sm text-on-surface-variant tabular-nums">
+            <span>
+              Showing {filteredIssues.length} of {allIssues.length}{' '}
+              {allIssues.length === 1 ? 'incident' : 'incidents'}
+            </span>
+            <span className="text-mono-sm">{statsPeriod}</span>
+          </div>
+        )}
+      </section>
+
+      <ResizeHandle
+        ariaLabel="Resize incident queue"
+        value={queuePane.width}
+        min={queuePane.minWidth}
+        max={queuePane.maxWidth}
+        side="right"
+        onResize={queuePane.resize}
+        onReset={queuePane.reset}
+        className="hidden lg:block"
+      />
+
+      {/* Right Column: Incident & Triage Inspector */}
+      <section
+        aria-label="Incident inspector"
+        className="flex min-h-0 min-w-0 flex-1 flex-col gap-6 bg-surface-lowest p-6 lg:overflow-y-auto"
+      >
+        {selectedIssue && data?.status === 'ok' ? (
+          <div className="flex flex-col gap-6">
+            {/* Inspector Header */}
+            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-outline-variant pb-5">
+              <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-mono-sm text-on-surface-variant tabular-nums">
+                    Issue {selectedIssue.shortId ?? `#${selectedIssue.id}`}
+                  </span>
+                  {selectedIssue.project && (
+                    <span className="rounded-full border border-outline-variant bg-surface-low px-2.5 py-0.5 text-mono-sm text-on-surface">
+                      {selectedIssue.project}
+                    </span>
+                  )}
+                  {selectedIssue.status && (
+                    <span className="badge bg-surface-high text-on-surface capitalize">
+                      {selectedIssue.status}
+                    </span>
+                  )}
+                </div>
+                <h2 className="text-headline-md text-on-surface">{selectedIssue.title}</h2>
+                {selectedIssue.culprit && (
+                  <p className="text-body-md text-on-surface-variant">
+                    Suspect entry point:{' '}
+                    <span className="text-mono-sm text-on-surface">{selectedIssue.culprit}</span>
+                  </p>
+                )}
+              </div>
+
+              <div className="flex shrink-0 items-center gap-2">
+                {isSafeHttpsUrl(selectedIssue.permalink) && (
+                  <a
+                    href={selectedIssue.permalink}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn-secondary px-3 py-2"
+                  >
+                    <span>Open in Sentry</span>
+                    <ExternalLink className="size-3.5" aria-hidden />
+                  </a>
+                )}
+              </div>
+            </div>
+
+            {/* 3 Summary Metric Cards */}
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+              <article className="flex flex-col gap-1 rounded-[8px] border border-outline-variant bg-surface-low p-3">
+                <span className="text-label-sm text-on-surface-variant">Total events</span>
+                <span className="text-title-md text-on-surface tabular-nums">
+                  {selectedIssue.count !== null ? exactCount.format(selectedIssue.count) : '—'}
+                </span>
+              </article>
+
+              <article className="flex flex-col gap-1 rounded-[8px] border border-outline-variant bg-surface-low p-3">
+                <span className="text-label-sm text-on-surface-variant">Affected users</span>
+                <span className="text-title-md text-on-surface tabular-nums">
+                  {selectedIssue.userCount !== null
+                    ? exactCount.format(selectedIssue.userCount)
+                    : '—'}
+                </span>
+              </article>
+
+              <article className="flex flex-col gap-1 rounded-[8px] border border-outline-variant bg-surface-low p-3">
+                <span className="text-label-sm text-on-surface-variant">Classification</span>
+                <span className="truncate text-title-md text-on-surface">
+                  {selectedIssue.errorType ?? 'Exception'}
+                  {selectedIssue.unhandled ? ' · Unhandled' : ''}
+                </span>
+              </article>
+            </div>
+
+            {/* Inspector Tabs */}
+            <div className="flex flex-col gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <SegmentedTabs
+                  ariaLabel="Incident inspection views"
+                  value={inspectorTab}
+                  onChange={setInspectorTab}
+                  options={[
+                    {
+                      value: 'details',
+                      label: (
+                        <>
+                          <Code2 className="size-3.5" aria-hidden />
+                          <span>Signal &amp; metadata</span>
+                        </>
+                      )
+                    },
+                    {
+                      value: 'prompt',
+                      label: (
+                        <>
+                          <Terminal className="size-3.5" aria-hidden />
+                          <span>Triage plan</span>
+                        </>
+                      )
+                    },
+                    {
+                      value: 'history',
+                      label: (
+                        <>
+                          <History className="size-3.5" aria-hidden />
+                          <span>Related runs ({relatedInvestigations.length})</span>
+                        </>
+                      ),
+                      measureKey: String(relatedInvestigations.length)
+                    }
+                  ]}
+                />
+
+                <span className="text-mono-sm text-on-surface-variant tabular-nums">
+                  ID {selectedIssue.id}
+                </span>
+              </div>
+
+              {inspectorTab === 'details' && (
+                <div className="overflow-hidden rounded-[8px] border border-outline-variant bg-surface-low">
+                  <div className="flex items-center justify-between border-b border-outline-variant bg-surface-container px-4 py-2">
+                    <span className="truncate text-mono-sm text-on-surface">
+                      {selectedIssue.culprit ?? 'No culprit frame reported'}
+                    </span>
+                    <span className="shrink-0 text-label-sm text-on-surface-variant">
+                      Sentry metadata
+                    </span>
+                  </div>
+                  <dl className="divide-y divide-outline-variant text-body-sm">
+                    <div className="flex items-center justify-between gap-4 px-4 py-2.5">
+                      <dt className="text-on-surface-variant">First seen</dt>
+                      <dd className="text-mono-sm text-on-surface tabular-nums">
+                        {formatTimestamp(selectedIssue.firstSeen)}
+                      </dd>
+                    </div>
+                    <div className="flex items-center justify-between gap-4 px-4 py-2.5">
+                      <dt className="text-on-surface-variant">Last seen</dt>
+                      <dd className="text-mono-sm text-on-surface tabular-nums">
+                        {formatTimestamp(selectedIssue.lastSeen)}
+                      </dd>
+                    </div>
+                    <div className="flex items-center justify-between gap-4 px-4 py-2.5">
+                      <dt className="text-on-surface-variant">Assignee</dt>
+                      <dd className="text-mono-sm text-on-surface">
+                        {selectedIssue.assignedTo ?? 'Unassigned'}
+                      </dd>
+                    </div>
+                    <div className="flex items-center justify-between gap-4 px-4 py-2.5">
+                      <dt className="text-on-surface-variant">Severity &amp; handling</dt>
+                      <dd className="text-mono-sm text-on-surface">
+                        {(selectedIssue.level ?? 'error').toUpperCase()} ·{' '}
+                        {selectedIssue.unhandled ? 'Unhandled exception' : 'Handled'}
+                      </dd>
+                    </div>
+                  </dl>
+                </div>
+              )}
+
+              {inspectorTab === 'prompt' && (
+                <div className="overflow-hidden rounded-[8px] border border-outline-variant bg-surface-low">
+                  <div className="flex items-center justify-between border-b border-outline-variant bg-surface-container px-4 py-2">
+                    <span className="text-mono-sm text-on-surface">triage-prompt.txt</span>
+                    <span className="text-label-sm text-on-surface-variant">
+                      Read-only first · Writes ask approval
+                    </span>
+                  </div>
+                  <pre className="p-4 text-mono-sm leading-6 whitespace-pre-wrap text-on-surface">
+                    {selectedPrompt}
+                  </pre>
+                </div>
+              )}
+
+              {inspectorTab === 'history' && (
+                <div className="overflow-hidden rounded-[8px] border border-outline-variant bg-surface-low">
+                  {relatedInvestigations.length === 0 ? (
+                    <div className="p-5 text-body-sm text-on-surface-variant">
+                      No saved local investigations match{' '}
+                      <span className="text-mono-sm text-on-surface">
+                        {selectedIssue.shortId ?? `#${selectedIssue.id}`}
+                      </span>{' '}
+                      yet.
+                    </div>
+                  ) : (
+                    <ul className="divide-y divide-outline-variant">
+                      {relatedInvestigations.map((inv) => (
+                        <li
+                          key={inv.id}
+                          className="flex items-center justify-between gap-3 px-4 py-3"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate text-body-sm font-medium text-on-surface">
+                              {inv.title}
+                            </p>
+                            <p className="mt-0.5 text-mono-sm text-on-surface-variant tabular-nums">
+                              {inv.messageCount} messages · {formatTimestamp(inv.updatedAt)}
+                            </p>
+                          </div>
+                          {onSelectInvestigation && (
+                            <button
+                              type="button"
+                              onClick={() => onSelectInvestigation(inv.id)}
+                              className="btn-secondary shrink-0 px-3 py-1.5 text-xs"
+                            >
+                              Open run
+                            </button>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Recommended Triage Action Card */}
+            <article className="flex flex-col gap-3 rounded-[8px] border border-outline-variant bg-surface-lowest p-4">
+              <header className="flex items-center justify-between gap-2">
+                <h3 className="text-title-md text-on-surface">Start local triage run</h3>
+                <span className="text-label-sm text-on-surface-variant">
+                  Redaction active · Approval-gated writes
+                </span>
+              </header>
+              <p className="text-body-md text-on-surface-variant">
+                StackOwl will fetch the latest Sentry stack trace, correlate suspect frames with
+                recent GitHub commits, summarize the root cause, and wait for your explicit approval
+                before posting comments or updating issues.
+              </p>
+              <footer className="flex flex-wrap items-center justify-end gap-2 border-t border-outline-variant pt-3">
+                <button type="button" onClick={handleCopyPrompt} className="btn-secondary">
+                  {copiedPrompt ? (
+                    <>
+                      <Check className="size-3.5 text-success" aria-hidden />
+                      <span>Copied prompt</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="size-3.5" aria-hidden />
+                      <span>Copy prompt</span>
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  disabled={busy || disabled}
+                  onClick={() => onInvestigate(selectedPrompt)}
+                  className="btn-primary group"
+                >
+                  <span>Run triage investigation</span>
+                  <ArrowRight
+                    className="size-3.5 transition-transform duration-150 ease-out group-hover:translate-x-0.5"
+                    aria-hidden
+                  />
+                </button>
+              </footer>
+            </article>
+          </div>
+        ) : (
+          <div className="flex flex-1 flex-col items-center justify-center gap-2 text-center">
+            <Siren className="size-6 text-on-surface-variant" aria-hidden />
+            <p className="text-title-md text-on-surface">No incident selected</p>
+            <p className="max-w-sm text-body-sm text-on-surface-variant">
+              Select an incident from the triage queue to inspect metadata, recent runs, and launch
+              an investigation.
+            </p>
+          </div>
+        )}
+      </section>
     </div>
   )
 }
 
-function IncidentRow({
+function IncidentCard({
   issue,
+  selected,
   disabled,
+  onSelect,
   onInvestigate
 }: {
   issue: IncidentSummary
+  selected: boolean
   disabled: boolean
+  onSelect: () => void
   onInvestigate: () => void
 }): React.JSX.Element {
   const age = formatRelativeAge(issue.lastSeen)
   const level = issue.level ?? 'error'
   const shortLabel = issue.shortId ?? `#${issue.id}`
+  const badge = levelBadgeStyle(level)
 
   return (
-    <li className="rounded-xl border border-line bg-panel p-4 transition-colors hover:border-line/80">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0 flex-1 space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className={`badge font-medium uppercase ${levelBadgeClass(level)}`}>{level}</span>
-            <span className="font-mono text-xs text-ink">{shortLabel}</span>
-            {issue.project && (
-              <span className="badge border-line bg-card font-mono text-muted">
-                {issue.project}
-              </span>
-            )}
-            {issue.unhandled && (
-              <span className="badge border-danger/30 bg-danger/10 text-danger">Unhandled</span>
-            )}
-          </div>
-          <h2 className="text-sm font-medium text-ink">{issue.title}</h2>
-          {issue.culprit && (
-            <p className="truncate font-mono text-xs text-muted" title={issue.culprit}>
-              {issue.culprit}
-            </p>
+    <li
+      onClick={onSelect}
+      className={`interactive-card flex cursor-pointer flex-col gap-2 rounded-[8px] bg-surface-lowest p-4 ${
+        selected
+          ? 'border-2 border-primary shadow-2xs'
+          : 'border border-outline-variant hover:border-outline hover:bg-surface-low'
+      }`}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-mono-sm text-on-surface-variant tabular-nums">{shortLabel}</span>
+          <span className={`badge uppercase ${badge.pill}`}>
+            <span className={`size-1.5 rounded-full ${badge.dot}`} aria-hidden />
+            <span>{level}</span>
+          </span>
+          {issue.unhandled && (
+            <span className="badge bg-error-container text-on-error-container">Unhandled</span>
           )}
-          <div className="flex flex-wrap items-center gap-3 pt-1 text-xs text-muted">
-            {issue.count !== null && (
-              <span className="inline-flex items-center gap-1" title={`${issue.count} events`}>
-                <Layers className="size-3.5" aria-hidden />
-                {compactCount.format(issue.count)} events
-              </span>
-            )}
-            {issue.userCount !== null && (
-              <span
-                className="inline-flex items-center gap-1"
-                title={`${issue.userCount} users affected`}
-              >
-                <Users className="size-3.5" aria-hidden />
-                {compactCount.format(issue.userCount)} users
-              </span>
-            )}
-            {age && (
-              <span className="inline-flex items-center gap-1" title={issue.lastSeen ?? undefined}>
-                <Clock className="size-3.5" aria-hidden />
-                {age}
-              </span>
-            )}
-            {issue.assignedTo && <span>Assigned: {issue.assignedTo}</span>}
-            {isSafeHttpsUrl(issue.permalink) && (
-              <a
-                href={issue.permalink}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 text-muted transition-colors hover:text-ink"
-              >
-                Sentry
-                <ExternalLink className="size-3" aria-hidden />
-              </a>
-            )}
-          </div>
         </div>
+        {age && (
+          <span
+            className="inline-flex shrink-0 items-center gap-1 text-body-sm text-on-surface-variant tabular-nums"
+            title={issue.lastSeen ?? undefined}
+          >
+            <Clock className="size-3.5" aria-hidden />
+            {age}
+          </span>
+        )}
+      </div>
+
+      <h2 className="text-title-md text-on-surface">{issue.title}</h2>
+
+      {issue.culprit && (
+        <p className="truncate text-mono-sm text-on-surface-variant" title={issue.culprit}>
+          {issue.culprit}
+        </p>
+      )}
+
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <div className="flex flex-wrap items-center gap-3 text-body-sm text-on-surface-variant tabular-nums">
+          {issue.count !== null && (
+            <span className="inline-flex items-center gap-1" title={`${issue.count} events`}>
+              <Layers className="size-3.5" aria-hidden />
+              {compactCount.format(issue.count)} events
+            </span>
+          )}
+          {issue.userCount !== null && (
+            <span
+              className="inline-flex items-center gap-1"
+              title={`${issue.userCount} users affected`}
+            >
+              <Users className="size-3.5" aria-hidden />
+              {compactCount.format(issue.userCount)} users
+            </span>
+          )}
+          {issue.assignedTo && <span>Assigned: {issue.assignedTo}</span>}
+        </div>
+
         <button
           type="button"
           disabled={disabled}
-          onClick={onInvestigate}
+          onClick={(e) => {
+            e.stopPropagation()
+            onInvestigate()
+          }}
           aria-label={`Investigate ${shortLabel}`}
-          className="btn-primary flex shrink-0 items-center gap-1.5"
+          className="btn-primary group px-3 py-1.5"
         >
-          Investigate
-          <ArrowRight className="size-3.5" aria-hidden />
+          <span>Investigate</span>
+          <ArrowRight
+            className="size-3.5 transition-transform duration-150 ease-out group-hover:translate-x-0.5"
+            aria-hidden
+          />
         </button>
       </div>
     </li>

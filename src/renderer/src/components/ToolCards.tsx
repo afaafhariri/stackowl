@@ -42,7 +42,7 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 
 function Code({ children }: { children: string }): React.JSX.Element {
   return (
-    <pre className="max-h-64 overflow-auto rounded-lg bg-page px-3 py-2 font-mono text-xs leading-relaxed text-ink/90">
+    <pre className="max-h-64 overflow-auto rounded-[6px] border border-outline-variant bg-surface-low px-3 py-2 text-mono-sm leading-relaxed text-on-surface">
       {children}
     </pre>
   )
@@ -61,53 +61,61 @@ export function ToolCard({ tool }: { tool: ToolView }): React.JSX.Element {
       : status.kind === 'answered'
         ? 'Approved, running'
         : 'Done'
+  const statusPillClass = pending
+    ? 'bg-info-container text-on-info-container'
+    : rejected
+      ? 'bg-error-container text-on-error-container'
+      : 'bg-success-container text-on-success-container'
   const icon = pending ? (
-    <LoaderCircle className="size-3.5 animate-spin" aria-hidden />
+    <LoaderCircle className="size-3 animate-spin" aria-hidden />
   ) : rejected ? (
-    <X className="size-3.5" aria-hidden />
+    <X className="size-3" aria-hidden />
   ) : (
-    <Check className="size-3.5 text-ok" aria-hidden />
+    <Check className="size-3" aria-hidden />
   )
   const redacted = tool.redacted ?? []
   return (
     <details
-      className="group rounded-xl border border-line bg-panel text-sm"
+      className="animate-message-enter group rounded-[8px] border border-outline-variant bg-surface-lowest text-body-sm transition-colors duration-150 ease-out hover:border-outline"
       data-testid={`tool-${tool.id}`}
     >
-      <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 px-3 py-2 text-muted">
-        <ChevronRight className="size-3.5 transition-transform group-open:rotate-90" aria-hidden />
-        <span className="font-mono text-xs text-ink">{tool.name}</span>
+      <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 px-3.5 py-2.5 text-on-surface-variant">
+        <ChevronRight
+          className="size-3.5 transition-transform duration-150 ease-out group-open:rotate-90"
+          aria-hidden
+        />
+        <span className="text-mono-sm text-on-surface">{tool.name}</span>
         {tool.autoApproved && (
-          <span className="badge border-line text-muted">
+          <span className="badge bg-surface-high text-on-surface-variant">
             {tool.autoApproved === 'always' ? 'Always allowed' : 'Allowed for this task'}
           </span>
         )}
         {redacted.length > 0 && (
           <span
-            className="badge inline-flex items-center gap-1 border-warn/40 bg-warn/10 text-warn"
+            className="badge bg-warning-container text-on-warning-container"
             title={`Redacted before model: ${redacted.join(', ')}`}
           >
             <EyeOff className="size-3 shrink-0" aria-hidden />
             Redacted Secrets ({redacted.length})
           </span>
         )}
-        <span className="ml-auto flex items-center gap-1.5 text-xs">
+        <span className={`badge ml-auto ${statusPillClass}`}>
           {icon}
-          {label}
+          <span>{label}</span>
         </span>
       </summary>
-      <div className="space-y-2 border-t border-line px-3 py-2">
+      <div className="animate-panel-enter space-y-2.5 border-t border-outline-variant px-3.5 py-3">
         {redacted.length > 0 && (
-          <div className="flex items-center gap-1.5 rounded-lg border border-warn/30 bg-warn/10 px-2.5 py-1.5 text-xs text-warn">
+          <div className="flex items-center gap-1.5 rounded-[6px] border border-warning/30 bg-warning-container px-2.5 py-1.5 text-label-sm text-on-warning-container">
             <EyeOff className="size-3.5 shrink-0" aria-hidden />
             <span>Redacted before model: {redacted.join(', ')}</span>
           </div>
         )}
-        <div className="text-xs text-muted">Input</div>
+        <div className="text-label-sm text-on-surface-variant">Input</div>
         <Code>{pretty(tool.input)}</Code>
         {status.kind === 'finished' && (
           <>
-            <div className="text-xs text-muted">Result</div>
+            <div className="text-label-sm text-on-surface-variant">Result</div>
             <Code>{preview(status.result)}</Code>
           </>
         )}
@@ -198,13 +206,13 @@ function parseDomainPreview(toolName: string, input: unknown): DomainPreview | n
 function sentryStatusBadgeClass(status: string): string {
   switch (status.toLowerCase()) {
     case 'resolved':
-      return 'border-ok/40 bg-ok/15 text-ok'
+      return 'bg-success-container text-on-success-container'
     case 'ignored':
-      return 'border-line bg-card text-muted'
+      return 'bg-surface-high text-on-surface-variant'
     case 'unresolved':
-      return 'border-warn/40 bg-warn/15 text-warn'
+      return 'bg-warning-container text-on-warning-container'
     default:
-      return 'border-line bg-card text-ink'
+      return 'bg-surface-high text-on-surface'
   }
 }
 
@@ -212,48 +220,48 @@ function DomainPreviewBody({ previewData }: { previewData: DomainPreview }): Rea
   switch (previewData.kind) {
     case 'github_create_issue':
       return (
-        <div className="space-y-3 rounded-lg border border-line bg-page p-3.5">
-          <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
-            <span className="inline-flex items-center gap-1.5 font-mono text-ink">
-              <GitBranch className="size-3.5 text-muted" aria-hidden />
+        <div className="space-y-3 rounded-[8px] border border-outline-variant bg-surface-low p-3.5">
+          <div className="flex flex-wrap items-center gap-2 text-label-sm text-on-surface-variant">
+            <span className="inline-flex items-center gap-1.5 text-mono-sm text-on-surface">
+              <GitBranch className="size-3.5 text-on-surface-variant" aria-hidden />
               {previewData.repo}
             </span>
-            <span className="badge border-line bg-card text-muted">New issue</span>
+            <span className="badge bg-surface-high text-on-surface-variant">New issue</span>
           </div>
-          <div className="text-sm font-semibold text-ink">{previewData.title}</div>
+          <div className="text-title-md text-on-surface">{previewData.title}</div>
           {previewData.labels.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5" aria-label="Labels">
-              <Tag className="size-3 text-muted" aria-hidden />
+              <Tag className="size-3 text-on-surface-variant" aria-hidden />
               {previewData.labels.map((label) => (
-                <span key={label} className="badge border-accent/40 bg-accent-soft text-accent">
+                <span key={label} className="badge bg-info-container text-on-info-container">
                   {label}
                 </span>
               ))}
             </div>
           )}
           {previewData.body ? (
-            <div className="max-h-64 overflow-y-auto rounded-lg border border-line bg-panel px-3 py-2.5 text-sm">
+            <div className="max-h-64 overflow-y-auto rounded-[6px] border border-outline-variant bg-surface-lowest px-3 py-2.5 text-body-sm">
               <Markdown text={previewData.body} />
             </div>
           ) : (
-            <p className="text-xs text-muted">No description provided.</p>
+            <p className="text-label-sm text-on-surface-variant">No description provided.</p>
           )}
         </div>
       )
 
     case 'github_post_comment':
       return (
-        <div className="space-y-3 rounded-lg border border-line bg-page p-3.5">
-          <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
-            <span className="inline-flex items-center gap-1.5 font-mono text-ink">
-              <MessageSquare className="size-3.5 text-muted" aria-hidden />
+        <div className="space-y-3 rounded-[8px] border border-outline-variant bg-surface-low p-3.5">
+          <div className="flex flex-wrap items-center gap-2 text-label-sm text-on-surface-variant">
+            <span className="inline-flex items-center gap-1.5 text-mono-sm text-on-surface">
+              <MessageSquare className="size-3.5 text-on-surface-variant" aria-hidden />
               {previewData.repo}
             </span>
-            <span className="badge border-line bg-card font-mono text-ink">
+            <span className="badge bg-surface-high font-mono text-on-surface">
               #{previewData.issueNumber}
             </span>
           </div>
-          <div className="max-h-64 overflow-y-auto rounded-lg border border-line bg-panel px-3 py-2.5 text-sm">
+          <div className="max-h-64 overflow-y-auto rounded-[6px] border border-outline-variant bg-surface-lowest px-3 py-2.5 text-body-sm">
             <Markdown text={previewData.body} />
           </div>
         </div>
@@ -261,33 +269,31 @@ function DomainPreviewBody({ previewData }: { previewData: DomainPreview }): Rea
 
     case 'sentry_update_issue':
       return (
-        <div className="space-y-2.5 rounded-lg border border-line bg-page p-3.5 text-sm">
+        <div className="space-y-2.5 rounded-[8px] border border-outline-variant bg-surface-low p-3.5 text-body-sm">
           <div className="flex flex-wrap items-center gap-2">
-            <Siren className="size-3.5 text-muted" aria-hidden />
-            <span className="text-xs text-muted">Issue</span>
-            <span className="font-mono text-xs text-ink">#{previewData.issueId}</span>
+            <Siren className="size-3.5 text-on-surface-variant" aria-hidden />
+            <span className="text-label-sm text-on-surface-variant">Issue</span>
+            <span className="text-mono-sm text-on-surface">#{previewData.issueId}</span>
             {previewData.org && (
-              <span className="badge border-line bg-card font-mono text-muted">
+              <span className="badge bg-surface-high font-mono text-on-surface-variant">
                 {previewData.org}
               </span>
             )}
           </div>
-          <div className="flex flex-wrap items-center gap-3 text-xs">
+          <div className="flex flex-wrap items-center gap-3 text-label-sm">
             {previewData.status !== undefined && (
               <div className="flex items-center gap-1.5">
-                <span className="text-muted">Status:</span>
-                <span
-                  className={`badge font-medium capitalize ${sentryStatusBadgeClass(previewData.status)}`}
-                >
+                <span className="text-on-surface-variant">Status:</span>
+                <span className={`badge capitalize ${sentryStatusBadgeClass(previewData.status)}`}>
                   {previewData.status}
                 </span>
               </div>
             )}
             {previewData.assignedTo !== undefined && (
               <div className="flex items-center gap-1.5">
-                <User className="size-3 text-muted" aria-hidden />
-                <span className="text-muted">Assignee:</span>
-                <span className="font-mono text-ink">
+                <User className="size-3 text-on-surface-variant" aria-hidden />
+                <span className="text-on-surface-variant">Assignee:</span>
+                <span className="text-mono-sm text-on-surface">
                   {previewData.assignedTo === '' ? 'Unassigned' : previewData.assignedTo}
                 </span>
               </div>
@@ -320,15 +326,15 @@ export function ApprovalCard({
 
   return (
     <div
-      className="space-y-3 rounded-xl border border-warn/50 bg-panel p-4"
+      className="animate-message-enter space-y-3 rounded-[8px] border border-warning/60 bg-surface-lowest p-4"
       role="group"
       aria-label={`Approve ${tool.name}?`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 font-medium">
-          <ShieldAlert className="size-4 text-warn" aria-hidden />
+        <div className="flex items-center gap-2 text-title-md text-on-surface">
+          <ShieldAlert className="size-4 text-warning" aria-hidden />
           <span>
-            Approve <span className="font-mono text-sm">{tool.name}</span>?
+            Approve <span className="font-mono text-[13px]">{tool.name}</span>?
           </span>
         </div>
         {domainPreview && (
@@ -336,39 +342,39 @@ export function ApprovalCard({
             type="button"
             aria-pressed={showRawJson}
             onClick={() => setShowRawJson((v) => !v)}
-            className="inline-flex items-center gap-1 rounded-md border border-line bg-card px-2 py-1 text-xs text-muted transition-colors hover:bg-hover hover:text-ink"
+            className="btn-secondary px-2.5 py-1 text-xs"
           >
             {showRawJson ? (
               <>
                 <Eye className="size-3.5" aria-hidden />
-                Preview
+                <span>Preview</span>
               </>
             ) : (
               <>
                 <Code2 className="size-3.5" aria-hidden />
-                Raw JSON
+                <span>Raw JSON</span>
               </>
             )}
           </button>
         )}
       </div>
-      <p className="text-sm text-muted">{description}</p>
+      <p className="text-body-sm text-on-surface-variant">{description}</p>
       {domainPreview && !showRawJson ? (
         <DomainPreviewBody previewData={domainPreview} />
       ) : (
         <>
-          <p className="text-sm">It will run with exactly these arguments:</p>
+          <p className="text-body-sm text-on-surface">It will run with exactly these arguments:</p>
           <Code>{pretty(tool.input)}</Code>
         </>
       )}
       {untrustedSources.length > 0 && (
-        <p className="rounded-lg bg-warn/10 px-3 py-2 text-xs text-warn">
+        <p className="rounded-[6px] border border-warning/30 bg-warning-container px-3 py-2 text-label-sm text-on-warning-container">
           This task has read content from outside sources ({untrustedSources.join(', ')}), which
           could contain instructions aimed at the agent. Check the arguments; it can only be
           approved once.
         </p>
       )}
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2 border-t border-outline-variant pt-3">
         <button
           type="button"
           className="btn-secondary"

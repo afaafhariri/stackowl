@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, safeStorage } from 'electron'
+import { app, BrowserWindow, dialog, nativeTheme, safeStorage } from 'electron'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
@@ -78,12 +78,12 @@ function startAgent(): { service: AgentService | null; info: AgentInfo } {
 function createWindow(): void {
   mainWindow = new BrowserWindow({
     title: 'StackOwl',
-    width: 1100,
-    height: 760,
-    minWidth: 720,
-    minHeight: 520,
+    width: 1280,
+    height: 860,
+    minWidth: 760,
+    minHeight: 560,
     show: false,
-    backgroundColor: '#161616',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#141313' : '#FDF8F8',
     autoHideMenuBar: true,
     ...(process.platform === 'linux' ? { icon } : {}),
     webPreferences: {
@@ -127,6 +127,9 @@ async function savePostmortemToDisk(
 
 app.whenReady().then(() => {
   electronApp.setAppUserModelId(APP_ID)
+  if (process.platform === 'darwin' && !app.isPackaged) {
+    app.dock?.setIcon(icon)
+  }
   applyAppHardening()
   loadDevEnv()
 

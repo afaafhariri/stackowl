@@ -45,4 +45,44 @@ describe('agent status', () => {
       kind: 'idle'
     })
   })
+
+  it('reports unavailable, missing API key, and token limit states when idle', () => {
+    expect(agentStatus(initialTranscript, { configError: 'Bad config', settings: null })).toEqual({
+      kind: 'unavailable'
+    })
+
+    expect(
+      agentStatus(initialTranscript, {
+        configError: null,
+        settings: {
+          llmProvider: 'gemini',
+          geminiApiKeySet: false,
+          usage: { tokensToday: 0, limit: 1_000_000 }
+        }
+      })
+    ).toEqual({ kind: 'needs_key', provider: 'Gemini' })
+
+    expect(
+      agentStatus(initialTranscript, {
+        configError: null,
+        settings: {
+          llmProvider: 'gemini',
+          geminiApiKeySet: true,
+          usage: { tokensToday: 1_000_000, limit: 1_000_000 }
+        }
+      })
+    ).toEqual({ kind: 'limit_reached' })
+
+    // Offline demo mode is ready even without a Gemini API key.
+    expect(
+      agentStatus(initialTranscript, {
+        configError: null,
+        settings: {
+          llmProvider: 'mock',
+          geminiApiKeySet: false,
+          usage: { tokensToday: 100, limit: 1_000_000 }
+        }
+      })
+    ).toEqual({ kind: 'idle' })
+  })
 })

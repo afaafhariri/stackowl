@@ -15,6 +15,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Decision, InvestigationSummary } from '../../../shared/ipc-contract'
 import type { Chat as ChatState } from '../state/useChat'
 import { isBusy, type ChatMessage } from '../state/transcript'
+import { StackOwlEmblem } from './BrandMark'
 import { Markdown } from './Markdown'
 import { ApprovalCard, ToolCard } from './ToolCards'
 
@@ -69,7 +70,7 @@ export function Chat({
   }, [transcript])
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col bg-surface">
       {investigations.length > 0 && onSelectInvestigation && (
         <InvestigationSwitcher
           items={investigations}
@@ -115,15 +116,19 @@ function EmptyState({
   disabled: boolean
 }): React.JSX.Element {
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-6 px-6 text-center">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">StackOwl Incident Triage</h1>
-        <p className="mt-2 text-sm text-muted">
+    <div className="animate-panel-enter flex h-full flex-col items-center justify-center gap-6 px-6 text-center">
+      <div className="flex max-w-lg flex-col items-center">
+        <StackOwlEmblem className="mb-4 size-14 transition-transform duration-200 ease-out hover:scale-[1.04]" />
+        <span className="badge mb-2.5 bg-surface-high text-on-surface-variant">
+          Local-first triage console
+        </span>
+        <h1 className="text-headline-lg text-on-surface">StackOwl Incident Triage</h1>
+        <p className="mt-2 text-body-md text-on-surface-variant">
           Investigate Sentry errors, correlate GitHub commits and PRs, and draft fixes. Secrets are
           redacted automatically and every external write waits for your approval.
         </p>
       </div>
-      <div className="flex flex-wrap justify-center gap-2">
+      <div className="flex flex-wrap justify-center gap-2.5">
         {SUGGESTIONS.map(({ text, icon: Icon }) => (
           <button
             key={text}
@@ -132,8 +137,8 @@ function EmptyState({
             disabled={disabled}
             onClick={() => onPick(text)}
           >
-            <Icon className="size-4 text-muted" aria-hidden />
-            {text}
+            <Icon className="size-4 text-on-surface-variant" aria-hidden />
+            <span>{text}</span>
           </button>
         ))}
       </div>
@@ -154,8 +159,8 @@ function Message({
 }): React.JSX.Element {
   if (message.role === 'user') {
     return (
-      <div className="flex justify-end">
-        <div className="max-w-[80%] rounded-2xl rounded-br-md bg-accent px-4 py-2.5 whitespace-pre-wrap text-white">
+      <div className="animate-message-enter flex justify-end">
+        <div className="max-w-[82%] rounded-[8px] bg-primary px-4 py-2.5 text-body-md whitespace-pre-wrap text-on-primary">
           {message.text}
         </div>
       </div>
@@ -163,17 +168,17 @@ function Message({
   }
   const thinking = live && !message.text && message.tools.every((t) => t.status.kind === 'finished')
   return (
-    <div className="flex flex-col gap-3" data-testid="assistant-message">
+    <div className="animate-message-enter flex flex-col gap-3" data-testid="assistant-message">
       {message.hidden?.map((hidden) => (
         <div
           key={hidden.id}
-          className="flex flex-wrap items-center gap-2 rounded-lg border border-warn/30 bg-warn/10 px-3 py-1.5 text-xs text-warn"
+          className="flex flex-wrap items-center gap-2 rounded-[8px] border border-warning/30 bg-warning-container px-3 py-2 text-body-sm text-on-warning-container"
         >
-          <span className="inline-flex items-center gap-1 font-medium">
+          <span className="inline-flex items-center gap-1.5 font-medium">
             <EyeOff className="size-3.5 shrink-0" aria-hidden />
             Redacted Secrets
           </span>
-          <span className="text-ink/85">
+          <span>
             Hidden from the model: {hidden.labels.join(', ')}{' '}
             {hidden.source === 'message' ? (
               'in your message'
@@ -201,30 +206,35 @@ function Message({
       )}
       {message.text && <Markdown text={message.text} />}
       {thinking && (
-        <div className="flex items-center gap-1 text-muted" aria-label="Thinking">
+        <div
+          className="inline-flex w-fit items-center gap-1.5 rounded-full border border-outline-variant bg-surface-low px-3 py-1.5 text-on-surface-variant"
+          aria-label="Thinking"
+        >
           <span className="dot" />
           <span className="dot [animation-delay:150ms]" />
           <span className="dot [animation-delay:300ms]" />
         </div>
       )}
-      {message.ended === 'cancelled' && <p className="text-xs text-muted">Stopped.</p>}
+      {message.ended === 'cancelled' && (
+        <p className="text-label-sm text-on-surface-variant">Stopped.</p>
+      )}
       {message.ended === 'token_limit' && (
-        <p className="text-xs text-warn">
+        <p className="text-label-sm text-warning">
           Stopped at today&apos;s token limit. Raise it in Settings to continue.
         </p>
       )}
       {message.ended === 'max_steps' && (
-        <p className="text-xs text-muted">Stopped after the step limit.</p>
+        <p className="text-label-sm text-on-surface-variant">Stopped after the step limit.</p>
       )}
-      {message.error && <p className="text-sm text-danger">{message.error}</p>}
+      {message.error && (
+        <p className="rounded-[8px] border border-error/30 bg-error-container px-3 py-2 text-body-sm text-on-error-container">
+          {message.error}
+        </p>
+      )}
       {onRetry && (
-        <button
-          type="button"
-          onClick={onRetry}
-          className="flex w-fit items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-muted transition-colors hover:bg-hover hover:text-ink"
-        >
+        <button type="button" onClick={onRetry} className="btn-secondary w-fit px-3 py-1.5 text-xs">
           <RotateCcw className="size-3.5" aria-hidden />
-          Try again
+          <span>Try again</span>
         </button>
       )}
     </div>
@@ -254,8 +264,8 @@ function Composer({
     if (onSend(draft)) setDraft('')
   }
   return (
-    <div className="px-6 pb-5">
-      <div className="mx-auto flex max-w-3xl items-end gap-2 rounded-2xl border border-line bg-card px-3 py-2 focus-within:border-accent/60">
+    <div className="border-t border-outline-variant bg-surface-lowest px-6 py-4">
+      <div className="mx-auto flex max-w-3xl items-end gap-2 rounded-[8px] border border-outline-variant bg-surface p-2 transition-colors duration-100 focus-within:border-primary focus-within:ring-1 focus-within:ring-primary">
         <textarea
           aria-label="Message"
           ref={inputRef}
@@ -272,13 +282,13 @@ function Composer({
               submit()
             }
           }}
-          className="max-h-48 min-h-9 flex-1 resize-none overflow-y-auto bg-transparent px-1 py-1.5 text-[15px] outline-none placeholder:text-muted"
+          className="max-h-48 min-h-9 flex-1 resize-none overflow-y-auto bg-transparent px-2 py-1.5 text-body-md text-on-surface outline-none placeholder:text-on-surface-variant"
         />
         {busy ? (
           <button
             type="button"
             aria-label="Stop"
-            className="icon-btn bg-ink text-page"
+            className="icon-btn bg-primary text-on-primary hover:opacity-90"
             onClick={onStop}
           >
             <Square className="size-3.5 fill-current" aria-hidden />
@@ -287,7 +297,7 @@ function Composer({
           <button
             type="button"
             aria-label="Send"
-            className="icon-btn bg-accent text-white disabled:opacity-40"
+            className="icon-btn bg-primary text-on-primary hover:opacity-90 disabled:opacity-40"
             disabled={disabled || !draft.trim()}
             onClick={submit}
           >
@@ -295,8 +305,8 @@ function Composer({
           </button>
         )}
       </div>
-      <p className="mt-2 text-center text-xs text-muted">
-        Enter to send · Shift+Enter for a new line
+      <p className="mt-2 text-center text-label-sm text-on-surface-variant">
+        Enter to send · Shift+Enter for a new line · Esc to stop
       </p>
     </div>
   )
@@ -342,7 +352,7 @@ function InvestigationSwitcher({
   return (
     <div
       ref={containerRef}
-      className="relative flex items-center justify-between gap-2 border-b border-line bg-panel/60 px-4 py-2"
+      className="relative flex items-center justify-between gap-2 border-b border-outline-variant bg-surface-low px-6 py-2"
     >
       <button
         type="button"
@@ -350,25 +360,25 @@ function InvestigationSwitcher({
         aria-expanded={open}
         disabled={busy}
         onClick={() => setOpen((prev) => !prev)}
-        className="flex min-w-0 items-center gap-2 rounded-lg px-2 py-1 text-left text-xs text-ink transition-colors hover:bg-hover disabled:opacity-50"
+        className="flex min-w-0 items-center gap-2 rounded-[6px] border border-outline-variant bg-surface-lowest px-2.5 py-1.5 text-left text-label-sm text-on-surface transition-colors duration-100 hover:bg-surface-container disabled:opacity-50"
       >
-        <History className="size-3.5 shrink-0 text-muted" aria-hidden />
+        <History className="size-3.5 shrink-0 text-on-surface-variant" aria-hidden />
         <span className="truncate font-medium">
           {active ? active.title : `Saved investigations (${items.length})`}
         </span>
         {active?.sentryIssue && (
-          <span className="shrink-0 rounded bg-card px-1.5 py-0.5 font-mono text-[11px] text-muted">
+          <span className="shrink-0 rounded-[4px] bg-surface-low px-1.5 py-0.5 text-mono-sm text-on-surface-variant">
             {active.sentryIssue}
           </span>
         )}
         <ChevronDown
-          className={`size-3.5 shrink-0 text-muted transition-transform ${open ? 'rotate-180' : ''}`}
+          className={`size-3.5 shrink-0 text-on-surface-variant transition-transform ${open ? 'rotate-180' : ''}`}
           aria-hidden
         />
       </button>
 
       {active && active.redactedCount > 0 && (
-        <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-warn/30 bg-warn/10 px-2 py-0.5 text-[11px] text-warn">
+        <span className="badge bg-warning-container text-on-warning-container tabular-nums">
           <EyeOff className="size-3" aria-hidden />
           {active.redactedCount} redacted
         </span>
@@ -378,7 +388,7 @@ function InvestigationSwitcher({
         <div
           role="region"
           aria-label="Saved investigations"
-          className="absolute top-full left-4 z-20 mt-1 w-96 max-w-[calc(100%-2rem)] overflow-hidden rounded-xl border border-line bg-panel shadow-xl"
+          className="animate-popover-enter absolute top-full left-6 z-20 mt-1.5 w-96 max-w-[calc(100%-3rem)] overflow-hidden rounded-[8px] border border-outline-variant bg-surface-lowest shadow-md"
         >
           {onNew && (
             <button
@@ -387,20 +397,20 @@ function InvestigationSwitcher({
                 setOpen(false)
                 onNew()
               }}
-              className="flex w-full items-center gap-2 border-b border-line px-3 py-2 text-left text-xs font-medium text-accent transition-colors hover:bg-hover"
+              className="flex w-full items-center gap-2 border-b border-outline-variant px-3 py-2.5 text-left text-label-lg text-on-surface transition-colors hover:bg-surface-low"
             >
               <Plus className="size-3.5" aria-hidden />
-              New investigation
+              <span>New investigation</span>
             </button>
           )}
-          <ul className="max-h-72 divide-y divide-line overflow-y-auto">
+          <ul className="max-h-72 divide-y divide-outline-variant overflow-y-auto">
             {items.map((item) => {
               const selected = item.id === activeId
               return (
                 <li
                   key={item.id}
-                  className={`flex items-start gap-2 px-3 py-2 transition-colors ${
-                    selected ? 'bg-accent-soft/60' : 'hover:bg-hover'
+                  className={`flex items-start gap-2 px-3 py-2.5 transition-colors ${
+                    selected ? 'bg-surface-low' : 'hover:bg-surface-low/70'
                   }`}
                 >
                   <button
@@ -411,16 +421,16 @@ function InvestigationSwitcher({
                     }}
                     className="min-w-0 flex-1 text-left"
                   >
-                    <div className="truncate text-xs font-medium text-ink">{item.title}</div>
-                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-muted">
+                    <div className="truncate text-label-lg text-on-surface">{item.title}</div>
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-label-sm text-on-surface-variant tabular-nums">
                       {item.sentryIssue && (
-                        <span className="rounded bg-card px-1.5 py-0.5 font-mono">
+                        <span className="rounded-[4px] border border-outline-variant bg-surface-lowest px-1.5 py-0.5 font-mono text-[11px]">
                           {item.sentryIssue}
                         </span>
                       )}
                       {item.repo && <span className="truncate font-mono">{item.repo}</span>}
                       {item.redactedCount > 0 && (
-                        <span className="text-warn">{item.redactedCount} redacted</span>
+                        <span className="text-warning">{item.redactedCount} redacted</span>
                       )}
                       <span>
                         {new Date(item.updatedAt).toLocaleDateString(undefined, {
@@ -438,7 +448,7 @@ function InvestigationSwitcher({
                         e.stopPropagation()
                         onDelete(item.id)
                       }}
-                      className="rounded p-1 text-muted transition-colors hover:bg-card hover:text-danger"
+                      className="rounded-[6px] p-1.5 text-on-surface-variant transition-colors hover:bg-error-container hover:text-on-error-container"
                     >
                       <Trash2 className="size-3.5" aria-hidden />
                     </button>

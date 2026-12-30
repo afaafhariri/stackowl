@@ -149,4 +149,40 @@ describe('Incidents queue', () => {
 
     expect(await screen.findByText('No unresolved incidents in this window.')).toBeTruthy()
   })
+
+  it('filters the queue by search query and severity tab and updates the split-pane inspector', async () => {
+    const agent = new FakeAgent()
+    render(
+      <Incidents
+        agent={agent}
+        busy={false}
+        disabled={false}
+        onInvestigate={vi.fn()}
+        onOpenSettings={vi.fn()}
+      />
+    )
+
+    await screen.findByText('CHECKOUT-412')
+    // Inspector defaults to the first issue with exact counts.
+    expect(screen.getByText('Issue CHECKOUT-412')).toBeTruthy()
+    expect(screen.getByText('1,482')).toBeTruthy()
+
+    // Clicking the second card updates the inspector pane.
+    fireEvent.click(screen.getByText('CHECKOUT-409'))
+    expect(screen.getByText('Issue CHECKOUT-409')).toBeTruthy()
+    expect(screen.getByText('214')).toBeTruthy()
+
+    // Switching to Fatal tab filters out the error-level issue.
+    fireEvent.click(screen.getByRole('tab', { name: 'Fatal (1)' }))
+    expect(screen.queryByText('CHECKOUT-409')).toBeNull()
+    expect(screen.getByText('CHECKOUT-412')).toBeTruthy()
+
+    // Searching filters cleanly.
+    fireEvent.click(screen.getByRole('tab', { name: 'All (2)' }))
+    fireEvent.change(screen.getByPlaceholderText('Filter by ID, service, or file path...'), {
+      target: { value: 'retry.js' }
+    })
+    expect(screen.queryByText('CHECKOUT-412')).toBeNull()
+    expect(screen.getByText('CHECKOUT-409')).toBeTruthy()
+  })
 })

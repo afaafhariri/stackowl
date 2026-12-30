@@ -217,6 +217,29 @@ describe('agent panel', () => {
     )
     expect(panel.getByText('mock (offline demo)')).toBeTruthy()
   })
+
+  it('shows Needs Gemini API key instead of Ready when Gemini is selected without a key', async () => {
+    const agent = new FakeAgent()
+    agent.model = { provider: 'gemini', modelId: 'gemini-2.5-flash', source: 'default' }
+    render(<App agent={agent} />)
+
+    const panel = within(screen.getByRole('complementary', { name: 'Agent' }))
+    await waitFor(() =>
+      expect(panel.getByRole('status', { name: 'Agent status' }).textContent).toBe(
+        'Needs Gemini API key'
+      )
+    )
+
+    // Clicking Configure in Settings opens Settings, and saving the key flips status to Ready.
+    fireEvent.click(panel.getByRole('button', { name: 'Configure in Settings' }))
+    const keyInput = await screen.findByLabelText('Gemini API key')
+    fireEvent.change(keyInput, { target: { value: 'AIza-live-key' } })
+    fireEvent.click(within(keyInput.closest('form')!).getByRole('button', { name: 'Save' }))
+
+    await waitFor(() =>
+      expect(panel.getByRole('status', { name: 'Agent status' }).textContent).toBe('Ready')
+    )
+  })
 })
 
 describe('activity log', () => {
@@ -524,5 +547,109 @@ describe('investigation switcher and postmortem export', () => {
       expect(agent.calls).toContainEqual(['deleteInvestigation', 'inv-saved-412'])
     )
     expect(chatArea().queryByText('Root cause is missing metadata check in charge.ts.')).toBeNull()
+  })
+})
+
+describe('agent logs view and theme toggle', () => {
+  it('opens Agent logs from the sidebar, filters warnings, and opens saved runs', async () => {
+    const agent = new FakeAgent()
+    const now = new Date().toISOString()
+    agent.activityLog = [
+      { id: 'a1', at: now, tone: 'neutral', label: 'Used a tool', detail: 'sentry_list_issues' },
+      { id: 'a2', at: now, tone: 'warn', label: 'Hidden secret', detail: 'Bearer token' }
+    ]
+    agent.investigations = [
+      {
+        id: 'inv-log-1',
+        title: 'Checkout retry timeout',
+        createdAt: now,
+        updatedAt: now,
+        sentryIssue: 'CHECKOUT-412',
+        repo: 'acme-shop/checkout-api',
+        model: 'Offline demo',
+        redactedCount: 1,
+        redactedLabels: ['Bearer token'],
+        untrustedSources: [],
+        messageCount: 2,
+        messages: [
+          { id: 'm1', role: 'user', text: 'Investigate CHECKOUT-412', tools: [] },
+          { id: 'm2', role: 'assistant', text: 'Found timeout in retry.ts', tools: [] }
+        ]
+      }
+    ]
+
+    render(<App agent={agent} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Agent logs' }))
+    expect(await screen.findByRole('heading', { name: 'Agent logs' })).toBeTruthy()
+    expect(chatArea().getByText('sentry_list_issues', { exact: false })).toBeTruthy()
+
+    // Filter to warnings only.
+    fireEvent.click(chatArea().getByRole('tab', { name: /Warnings/ }))
+    expect(chatArea().queryByText('sentry_list_issues', { exact: false })).toBeNull()
+    expect(chatArea().getByText('Bearer token', { exact: false })).toBeTruthy()
+
+    // Select a saved run and jump straight back to Chat.
+    fireEvent.click(chatArea().getByRole('tab', { name: /Saved runs/ }))
+    fireEvent.click(chatArea().getByText('Checkout retry timeout'))
+    fireEvent.click(chatArea().getByRole('button', { name: 'Open in chat' }))
+    expect(await chatArea().findByText('Found timeout in retry.ts')).toBeTruthy()
+  })
+
+  it('toggles dark mode class on the document root using an icon-only switch and supports pane resizing', () => {
+    window.localStorage?.removeItem('stackowl:theme')
+    window.localStorage?.removeItem('stackowl:pane:sidebar')
+    document.documentElement.classList.remove('dark')
+    render(<App agent={new FakeAgent()} />)
+
+    // Header stays focused on breadcrumbs (no redundant Agent ready or Triage queue controls).
+    const header = screen.getByRole('banner')
+    expect(within(header).queryByText('Agent ready')).toBeNull()
+    expect(within(header).queryByRole('button', { name: 'Triage queue' })).toBeNull()
+
+    // Theme toggle has no text labels.
+    expect(screen.queryByText('Dark mode')).toBeNull()
+    expect(screen.queryByText('Charcoal surfaces')).toBeNull()
+    const toggle = screen.getByRole('switch', { name: 'Toggle dark mode' })
+    const initial = toggle.getAttribute('aria-checked') === 'true'
+    fireEvent.click(toggle)
+    expect(toggle.getAttribute('aria-checked')).toBe(String(!initial))
+    expect(document.documentElement.classList.contains('dark')).toBe(!initial)
+
+    // Sidebar sash resizes via keyboard and resets on Home.
+    const sash = screen.getByRole('separator', { name: 'Resize sidebar' })
+    expect(sash.getAttribute('aria-valuenow')).toBe('240')
+    fireEvent.keyDown(sash, { key: 'ArrowRight' })
+    expect(sash.getAttribute('aria-valuenow')).toBe('256')
+    fireEvent.keyDown(sash, { key: 'Home' })
+    expect(sash.getAttribute('aria-valuenow')).toBe('240')
+  })
+
+  it('shows the missing setup indicator only when configuration items are missing', async () => {
+    const agent = new FakeAgent()
+    await agent.setSecret('gemini_api_key', 'AIza-test')
+    await agent.setSecret('github_token', 'ghp_test')
+    await agent.setSecret('sentry_token', 'sntryu_test')
+    render(<App agent={agent} />)
+
+    // Only Sentry org is missing -> box appears with only that item.
+    const indicator = await screen.findByRole('button', { name: 'Missing setup' })
+    expect(indicator.textContent).toContain('Sentry org')
+    expect(indicator.textContent).not.toContain('Gemini API key')
+    expect(indicator.textContent).not.toContain('GitHub token')
+    expect(indicator.textContent).not.toContain('mock')
+
+    // Clicking opens Settings; saving Sentry org makes the indicator disappear.
+    fireEvent.click(indicator)
+    const sentry = within(await screen.findByRole('region', { name: 'Sentry' }))
+    fireEvent.change(sentry.getByLabelText('Sentry organization'), { target: { value: 'acme' } })
+    fireEvent.click(sentry.getByRole('button', { name: 'Save Sentry settings' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Missing setup' })).toBeNull())
+
+    // Removing a saved key brings the indicator back showing only that missing key.
+    const githubField = screen.getByLabelText('GitHub token')
+    fireEvent.click(within(githubField.closest('form')!).getByRole('button', { name: 'Remove' }))
+    const returned = await screen.findByRole('button', { name: 'Missing setup' })
+    expect(returned.textContent).toContain('GitHub token')
+    expect(returned.textContent).not.toContain('Sentry org')
   })
 })

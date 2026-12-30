@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="44" y1="44" x2="980" y2="980" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#222123" />
+      <stop offset="55%" stop-color="#141314" />
+      <stop offset="100%" stop-color="#0B0B0C" />
+    </linearGradient>
+    <linearGradient id="rim" x1="44" y1="44" x2="980" y2="980" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.22" />
+      <stop offset="50%" stop-color="#C8C5CB" stop-opacity="0.06" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.12" />
+    </linearGradient>
+    <linearGradient id="owlTop" x1="512" y1="228" x2="512" y2="526" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#E2DFE1" />
+    </linearGradient>
+    <linearGradient id="bars" x1="512" y1="576" x2="512" y2="882" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E8E5E4" />
+      <stop offset="100%" stop-color="#B6B2B9" />
+    </linearGradient>
+    <radialGradient id="ambientGlow" cx="50%" cy="25%" r="55%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.08" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0" />
+    </radialGradient>
+    <clipPath id="owlHeadClip">
+      <path d="M224 228L416 318C450 292 480 282 512 282C544 282 574 292 608 318L800 228L760 358C784 392 796 434 796 486V526H228V486C228 434 240 392 264 358L224 228Z" />
+    </clipPath>
+  </defs>
+
+  <!-- Squircle container -->
+  <rect x="44" y="44" width="936" height="936" rx="216" fill="url(#bg)" />
+  <rect x="44" y="44" width="936" height="936" rx="216" fill="url(#ambientGlow)" />
+  <rect x="50" y="50" width="924" height="924" rx="210" stroke="url(#rim)" stroke-width="8" />
+
+  <!-- Architectural owl crown & upper silhouette -->
+  <path
+    d="M224 228L416 318C450 292 480 282 512 282C544 282 574 292 608 318L800 228L760 358C784 392 796 434 796 486V526H228V486C228 434 240 392 264 358L224 228Z"
+    fill="url(#owlTop)"
+  />
+
+  <!-- Recessed eye sockets -->
+  <circle cx="386" cy="434" r="78" fill="#100F10" />
+  <circle cx="638" cy="434" r="78" fill="#100F10" />
+
+  <!-- Vigilant aperture eyes -->
+  <circle cx="386" cy="434" r="44" stroke="#FDF8F8" stroke-width="16" />
+  <circle cx="638" cy="434" r="44" stroke="#FDF8F8" stroke-width="16" />
+  <circle cx="386" cy="434" r="18" fill="#22C55E" />
+  <circle cx="638" cy="434" r="18" fill="#22C55E" />
+
+  <!-- Clean V-brow slice clipped strictly to the owl silhouette -->
+  <path
+    d="M204 266L512 404L820 266"
+    stroke="#121112"
+    stroke-width="28"
+    stroke-linejoin="miter"
+    clip-path="url(#owlHeadClip)"
+  />
+
+  <!-- Geometric diamond beak -->
+  <path d="M512 454L548 504L512 552L476 504L512 454Z" fill="#100F10" />
+  <path d="M512 474L532 504L512 532L492 504L512 474Z" fill="#FDF8F8" />
+
+  <!-- Stacked trace shield tiers -->
+  <path
+    d="M234 576H790C782 614 768 650 748 682H276C256 650 242 614 234 576Z"
+    fill="url(#bars)"
+  />
+  <rect x="332" y="614" width="360" height="30" rx="15" fill="#100F10" />
+
+  <path
+    d="M306 722H718C690 758 654 788 612 812H412C370 788 334 758 306 722Z"
+    fill="url(#bars)"
+    fill-opacity="0.92"
+  />
+
+  <path
+    d="M446 844H578L512 886L446 844Z"
+    fill="url(#bars)"
+    fill-opacity="0.8"
+  />
+</svg>
