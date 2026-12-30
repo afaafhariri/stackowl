@@ -173,7 +173,9 @@ describe('ApprovalCard domain previews', () => {
     )
 
     expect(screen.queryByRole('button', { name: 'Raw JSON' })).toBeNull()
-    expect(screen.getByText(/"target": "prod"/)).toBeTruthy()
+    expect(screen.getByRole('group', { name: 'Approve custom_write_tool?' }).textContent).toContain(
+      '"target": "prod"'
+    )
   })
 })
 

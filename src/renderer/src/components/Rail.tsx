@@ -2,6 +2,8 @@ import { Bug, MessageSquare, Moon, Plus, SlidersHorizontal, Sun, Terminal } from
 import type { Settings as SettingsData } from '../../../shared/ipc-contract'
 import type { Theme } from '../state/useTheme'
 import { StackOwlMark } from './BrandMark'
+import { Badge } from './ui/badge'
+import { Kbd } from './ui/kbd'
 
 export type View = 'incidents' | 'chat' | 'logs' | 'settings'
 
@@ -61,16 +63,16 @@ export function Rail({
       className="flex shrink-0 flex-col justify-between overflow-x-hidden bg-surface-low p-4"
     >
       <div className="flex flex-col gap-5">
-        {/* Workspace Identity */}
+        {/* Workspace Identity (logo kept untouched) */}
         <div className="group flex min-w-0 items-center gap-2.5">
           <div
             title="StackOwl"
             aria-label="StackOwl"
-            className="flex size-8 shrink-0 items-center justify-center rounded-[8px] bg-primary text-on-primary transition-transform duration-150 ease-out group-hover:scale-[1.04]"
+            className="flex size-8 shrink-0 items-center justify-center rounded-[9px] bg-[#18181b] text-[#fafafa] shadow-xs transition-transform duration-150 ease-out group-hover:scale-[1.04] dark:bg-[#27272e] dark:text-[#fafafa]"
           >
             <StackOwlMark className="size-4.5" showSignal={configError === null} />
           </div>
-          <span className="truncate font-headline text-[16px] leading-tight font-semibold tracking-[-0.2px] text-on-surface">
+          <span className="truncate font-headline text-[15.5px] leading-tight font-semibold tracking-[-0.02em] text-on-surface">
             StackOwl
           </span>
         </div>
@@ -88,10 +90,10 @@ export function Rail({
             <Plus className="size-4" aria-hidden />
             <span>New triage</span>
           </span>
-          <kbd className="inline-flex shrink-0 items-center gap-0.5 font-sans text-[11px] leading-none font-medium opacity-75">
-            <span>⌘</span>
-            <span>N</span>
-          </kbd>
+          <Kbd
+            keys={['mod', 'N']}
+            className="[--ui-kbd-bg:rgba(255,255,255,0.16)] [--ui-kbd-depth:rgba(0,0,0,0.2)] [--ui-kbd-ink:#ffffff] [--ui-kbd-line:rgba(255,255,255,0.25)]"
+          />
         </button>
 
         {/* Primary Navigation */}
@@ -113,17 +115,22 @@ export function Rail({
                 aria-current={active ? 'page' : undefined}
                 title={label}
                 onClick={() => onChange(v)}
-                className={`flex w-full items-center justify-between rounded-[6px] border px-3 py-2 text-left transition-[background-color,border-color,color,transform] duration-150 ease-out active:scale-[0.98] ${
+                className={`flex w-full items-center justify-between rounded-[8px] border px-3 py-2 text-left transition-[background-color,border-color,color,transform,box-shadow] duration-150 ease-out active:scale-[0.98] ${
                   active
                     ? 'border-outline-variant bg-surface-lowest text-on-surface shadow-2xs'
-                    : 'border-transparent text-on-surface-variant hover:bg-surface-container hover:text-on-surface'
+                    : 'border-transparent text-on-surface-variant hover:bg-surface-container/75 hover:text-on-surface'
                 }`}
               >
-                <span className="flex min-w-0 items-center gap-2">
-                  <Icon className="size-4 shrink-0" aria-hidden />
+                <span className="flex min-w-0 items-center gap-2.5">
+                  <Icon
+                    className={`size-4 shrink-0 transition-colors ${
+                      active ? 'text-primary' : 'text-on-surface-variant'
+                    }`}
+                    aria-hidden
+                  />
                   <span className="truncate text-label-lg">{label}</span>
                 </span>
-                {badge !== null && <span className="badge-numeric">{badge}</span>}
+                {badge !== null && <Badge count={badge} tone={active ? 'info' : 'neutral'} />}
               </button>
             )
           })}
@@ -135,19 +142,18 @@ export function Rail({
             type="button"
             onClick={() => onChange('settings')}
             aria-label="Missing setup"
-            className="interactive-card flex w-full flex-col gap-2 rounded-[8px] border border-outline-variant bg-surface-lowest p-3 text-left hover:border-outline hover:bg-surface-container/40"
+            className="interactive-card flex w-full flex-col gap-2 rounded-[10px] border border-warning/25 bg-warning-container/45 p-3 text-left hover:border-warning/45 hover:bg-warning-container/70"
           >
             <div className="flex items-center justify-between gap-1">
-              <span className="text-label-sm text-on-surface-variant">Missing setup</span>
-              <span className="badge bg-warning-container text-on-warning-container tabular-nums">
-                <span className="size-1.5 rounded-full bg-warning" aria-hidden />
-                <span>{missing.length}</span>
+              <span className="text-label-sm font-medium text-on-warning-container">
+                Missing setup
               </span>
+              <Badge tone="warning" count={missing.length} />
             </div>
             <ul className="flex flex-col gap-1 text-body-sm text-on-surface">
               {missing.map((item) => (
-                <li key={item} className="flex items-center gap-1.5 truncate">
-                  <span className="size-1 shrink-0 rounded-full bg-warning" aria-hidden />
+                <li key={item} className="flex items-center gap-2 truncate">
+                  <span className="size-1.5 shrink-0 rounded-full bg-warning" aria-hidden />
                   <span className="truncate">{item}</span>
                 </li>
               ))}

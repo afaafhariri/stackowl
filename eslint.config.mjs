@@ -25,6 +25,24 @@ export default defineConfig(
     }
   },
   {
+    // Vendored single-file affectUI components keep upstream source intact.
+    files: ['src/renderer/src/components/ui/**/*.{ts,tsx}'],
+    rules: {
+      '@typescript-eslint/explicit-function-return-type': 'off',
+      '@eslint-react/hooks-extra/no-direct-set-state-in-use-effect': 'off',
+      '@eslint-react/no-array-index-key': 'off',
+      '@eslint-react/naming-convention-ref-name': 'off',
+      '@eslint-react/purity': 'off',
+      '@eslint-react/set-state-in-effect': 'off',
+      '@eslint-react/use-state': 'off',
+      'no-useless-assignment': 'off',
+      'react-hooks/purity': 'off',
+      'react-hooks/refs': 'off',
+      'react-hooks/set-state-in-effect': 'off',
+      'react-refresh/only-export-components': 'off'
+    }
+  },
+  {
     // The agent core stays host-agnostic: no Electron, no app code. Depend on a port instead.
     files: ['src/core/**/*.{ts,tsx}'],
     rules: {

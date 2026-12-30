@@ -17,6 +17,8 @@ import { useState } from 'react'
 import type { ApprovalScope, Decision } from '../../../shared/ipc-contract'
 import type { ToolView } from '../state/transcript'
 import { Markdown } from './Markdown'
+import { Badge } from './ui/badge'
+import { CodeBlock } from './ui/code-block'
 
 /** Longest tool result shown in a card; the full result goes to the model, not the UI. */
 const PREVIEW_CHARS = 600
@@ -40,12 +42,8 @@ function asRecord(value: unknown): Record<string, unknown> | null {
     : null
 }
 
-function Code({ children }: { children: string }): React.JSX.Element {
-  return (
-    <pre className="max-h-64 overflow-auto rounded-[6px] border border-outline-variant bg-surface-low px-3 py-2 text-mono-sm leading-relaxed text-on-surface">
-      {children}
-    </pre>
-  )
+function Code({ children, label }: { children: string; label?: string }): React.JSX.Element {
+  return <CodeBlock code={children} language="json" filename={label} maxHeight={260} wrap />
 }
 
 export function ToolCard({ tool }: { tool: ToolView }): React.JSX.Element {
@@ -61,11 +59,7 @@ export function ToolCard({ tool }: { tool: ToolView }): React.JSX.Element {
       : status.kind === 'answered'
         ? 'Approved, running'
         : 'Done'
-  const statusPillClass = pending
-    ? 'bg-info-container text-on-info-container'
-    : rejected
-      ? 'bg-error-container text-on-error-container'
-      : 'bg-success-container text-on-success-container'
+  const badgeTone = pending ? 'info' : rejected ? 'danger' : 'success'
   const icon = pending ? (
     <LoaderCircle className="size-3 animate-spin" aria-hidden />
   ) : rejected ? (
@@ -76,7 +70,7 @@ export function ToolCard({ tool }: { tool: ToolView }): React.JSX.Element {
   const redacted = tool.redacted ?? []
   return (
     <details
-      className="animate-message-enter group rounded-[8px] border border-outline-variant bg-surface-lowest text-body-sm transition-colors duration-150 ease-out hover:border-outline"
+      className="animate-message-enter aui-card group text-body-sm transition-colors duration-150 ease-out hover:border-outline"
       data-testid={`tool-${tool.id}`}
     >
       <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 px-3.5 py-2.5 text-on-surface-variant">
@@ -84,39 +78,43 @@ export function ToolCard({ tool }: { tool: ToolView }): React.JSX.Element {
           className="size-3.5 transition-transform duration-150 ease-out group-open:rotate-90"
           aria-hidden
         />
-        <span className="text-mono-sm text-on-surface">{tool.name}</span>
+        <span className="text-mono-sm font-medium text-on-surface">{tool.name}</span>
         {tool.autoApproved && (
-          <span className="badge bg-surface-high text-on-surface-variant">
+          <Badge tone="purple">
             {tool.autoApproved === 'always' ? 'Always allowed' : 'Allowed for this task'}
-          </span>
+          </Badge>
         )}
         {redacted.length > 0 && (
-          <span
-            className="badge bg-warning-container text-on-warning-container"
+          <Badge
+            tone="warning"
+            icon={<EyeOff className="size-3" aria-hidden />}
             title={`Redacted before model: ${redacted.join(', ')}`}
           >
-            <EyeOff className="size-3 shrink-0" aria-hidden />
             Redacted Secrets ({redacted.length})
-          </span>
+          </Badge>
         )}
-        <span className={`badge ml-auto ${statusPillClass}`}>
-          {icon}
-          <span>{label}</span>
-        </span>
+        <Badge
+          tone={badgeTone}
+          live={pending}
+          icon={pending ? undefined : icon}
+          className="ml-auto"
+        >
+          {label}
+        </Badge>
       </summary>
       <div className="animate-panel-enter space-y-2.5 border-t border-outline-variant px-3.5 py-3">
         {redacted.length > 0 && (
-          <div className="flex items-center gap-1.5 rounded-[6px] border border-warning/30 bg-warning-container px-2.5 py-1.5 text-label-sm text-on-warning-container">
+          <div className="flex items-center gap-1.5 rounded-[8px] border border-warning/25 bg-warning-container px-2.5 py-1.5 text-label-sm text-on-warning-container">
             <EyeOff className="size-3.5 shrink-0" aria-hidden />
             <span>Redacted before model: {redacted.join(', ')}</span>
           </div>
         )}
         <div className="text-label-sm text-on-surface-variant">Input</div>
-        <Code>{pretty(tool.input)}</Code>
+        <Code label="arguments.json">{pretty(tool.input)}</Code>
         {status.kind === 'finished' && (
           <>
             <div className="text-label-sm text-on-surface-variant">Result</div>
-            <Code>{preview(status.result)}</Code>
+            <Code label="result.json">{preview(status.result)}</Code>
           </>
         )}
       </div>
@@ -233,9 +231,9 @@ function DomainPreviewBody({ previewData }: { previewData: DomainPreview }): Rea
             <div className="flex flex-wrap items-center gap-1.5" aria-label="Labels">
               <Tag className="size-3 text-on-surface-variant" aria-hidden />
               {previewData.labels.map((label) => (
-                <span key={label} className="badge bg-info-container text-on-info-container">
+                <Badge key={label} tone="info">
                   {label}
-                </span>
+                </Badge>
               ))}
             </div>
           )}
@@ -326,7 +324,7 @@ export function ApprovalCard({
 
   return (
     <div
-      className="animate-message-enter space-y-3 rounded-[8px] border border-warning/60 bg-surface-lowest p-4"
+      className="animate-message-enter aui-card space-y-3 border-warning/40 p-4"
       role="group"
       aria-label={`Approve ${tool.name}?`}
     >

@@ -27,6 +27,9 @@ import { buildInvestigatePrompt, formatRelativeAge, useIncidents } from '../stat
 import { useResizablePane } from '../state/useResizablePane'
 import { SegmentedTabs, SelectField } from './Controls'
 import { ResizeHandle } from './ResizeHandle'
+import { Badge, type BadgeTone } from './ui/badge'
+import { CodeBlock } from './ui/code-block'
+import { EmptyState } from './ui/empty-state'
 
 const PERIODS: Array<{ value: SentryStatsPeriod; label: string }> = [
   { value: '1h', label: '1h' },
@@ -48,24 +51,15 @@ type InspectorTab = 'details' | 'prompt' | 'history'
 const compactCount = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 })
 const exactCount = new Intl.NumberFormat('en')
 
-function levelBadgeStyle(level: string | null): { pill: string; dot: string } {
+function levelBadgeTone(level: string | null): BadgeTone {
   switch ((level ?? '').toLowerCase()) {
     case 'fatal':
-      return {
-        pill: 'bg-error-container text-on-error-container',
-        dot: 'bg-error'
-      }
+      return 'danger'
     case 'error':
     case 'warning':
-      return {
-        pill: 'bg-warning-container text-on-warning-container',
-        dot: 'bg-warning'
-      }
+      return 'warning'
     default:
-      return {
-        pill: 'bg-info-container text-on-info-container',
-        dot: 'bg-info'
-      }
+      return 'info'
   }
 }
 
@@ -192,10 +186,9 @@ export function Incidents({
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-headline-lg text-on-surface">Incidents</h1>
               {data?.status === 'ok' && data.demo && (
-                <span className="badge bg-info-container text-on-info-container">
-                  <span className="size-1.5 rounded-full bg-info" aria-hidden />
-                  <span>Offline demo</span>
-                </span>
+                <Badge tone="purple" dot>
+                  Offline demo
+                </Badge>
               )}
             </div>
             <button
@@ -342,39 +335,33 @@ export function Incidents({
         )}
 
         {(data?.status === 'not_connected' || data?.status === 'not_configured') && (
-          <section className="rounded-[8px] border border-outline-variant bg-surface-lowest p-6 text-center">
-            <div className="mx-auto flex size-10 items-center justify-center rounded-[8px] border border-outline-variant bg-surface-low text-on-surface-variant">
-              <Siren className="size-5" aria-hidden />
-            </div>
-            <h2 className="mt-3 text-title-md text-on-surface">
-              Connect Sentry to load live incidents
-            </h2>
-            <p className="mx-auto mt-1.5 max-w-md text-body-sm text-on-surface-variant">
-              {data.message}
-            </p>
-            <button type="button" onClick={onOpenSettings} className="btn-primary mt-4">
-              <SettingsIcon className="size-4" aria-hidden />
-              <span>Open Settings</span>
-            </button>
-          </section>
+          <EmptyState
+            icon={<Siren className="size-5 text-warning" aria-hidden />}
+            title="Connect Sentry to load live incidents"
+            text={data.message}
+            action={
+              <button type="button" onClick={onOpenSettings} className="btn-primary">
+                <SettingsIcon className="size-4" aria-hidden />
+                <span>Open Settings</span>
+              </button>
+            }
+          />
         )}
 
         {data?.status === 'ok' && allIssues.length === 0 && (
-          <section className="rounded-[8px] border border-outline-variant bg-surface-lowest p-6 text-center">
-            <p className="text-title-md text-on-surface">No unresolved incidents in this window.</p>
-            <p className="mt-1 text-body-sm text-on-surface-variant">
-              Try expanding the time window above or refreshing the queue.
-            </p>
-          </section>
+          <EmptyState
+            icon={<Check className="size-5 text-success" aria-hidden />}
+            title="No unresolved incidents in this window."
+            text="Try expanding the time window above or refreshing the queue."
+          />
         )}
 
         {data?.status === 'ok' && allIssues.length > 0 && filteredIssues.length === 0 && (
-          <section className="rounded-[8px] border border-outline-variant bg-surface-lowest p-6 text-center">
-            <p className="text-title-md text-on-surface">No matching incidents</p>
-            <p className="mt-1 text-body-sm text-on-surface-variant">
-              Clear the search filter or switch tabs to see all {allIssues.length} incidents.
-            </p>
-          </section>
+          <EmptyState
+            icon={<Search className="size-5 text-on-surface-variant" aria-hidden />}
+            title="No matching incidents"
+            text={`Clear the search filter or switch tabs to see all ${allIssues.length} incidents.`}
+          />
         )}
 
         {data?.status === 'ok' && filteredIssues.length > 0 && (
@@ -432,14 +419,14 @@ export function Incidents({
                     Issue {selectedIssue.shortId ?? `#${selectedIssue.id}`}
                   </span>
                   {selectedIssue.project && (
-                    <span className="rounded-full border border-outline-variant bg-surface-low px-2.5 py-0.5 text-mono-sm text-on-surface">
+                    <Badge tone="neutral" className="font-mono">
                       {selectedIssue.project}
-                    </span>
+                    </Badge>
                   )}
                   {selectedIssue.status && (
-                    <span className="badge bg-surface-high text-on-surface capitalize">
+                    <Badge tone="info" className="capitalize">
                       {selectedIssue.status}
-                    </span>
+                    </Badge>
                   )}
                 </div>
                 <h2 className="text-headline-md text-on-surface">{selectedIssue.title}</h2>
@@ -468,23 +455,23 @@ export function Incidents({
 
             {/* 3 Summary Metric Cards */}
             <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-              <article className="flex flex-col gap-1 rounded-[8px] border border-outline-variant bg-surface-low p-3">
+              <article className="flex flex-col gap-1 rounded-[10px] border border-outline-variant bg-surface-low/80 p-3.5">
                 <span className="text-label-sm text-on-surface-variant">Total events</span>
-                <span className="text-title-md text-on-surface tabular-nums">
+                <span className="text-title-md text-info tabular-nums">
                   {selectedIssue.count !== null ? exactCount.format(selectedIssue.count) : '—'}
                 </span>
               </article>
 
-              <article className="flex flex-col gap-1 rounded-[8px] border border-outline-variant bg-surface-low p-3">
+              <article className="flex flex-col gap-1 rounded-[10px] border border-outline-variant bg-surface-low/80 p-3.5">
                 <span className="text-label-sm text-on-surface-variant">Affected users</span>
-                <span className="text-title-md text-on-surface tabular-nums">
+                <span className="text-title-md text-purple tabular-nums">
                   {selectedIssue.userCount !== null
                     ? exactCount.format(selectedIssue.userCount)
                     : '—'}
                 </span>
               </article>
 
-              <article className="flex flex-col gap-1 rounded-[8px] border border-outline-variant bg-surface-low p-3">
+              <article className="flex flex-col gap-1 rounded-[10px] border border-outline-variant bg-surface-low/80 p-3.5">
                 <span className="text-label-sm text-on-surface-variant">Classification</span>
                 <span className="truncate text-title-md text-on-surface">
                   {selectedIssue.errorType ?? 'Exception'}
@@ -578,17 +565,12 @@ export function Incidents({
               )}
 
               {inspectorTab === 'prompt' && (
-                <div className="overflow-hidden rounded-[8px] border border-outline-variant bg-surface-low">
-                  <div className="flex items-center justify-between border-b border-outline-variant bg-surface-container px-4 py-2">
-                    <span className="text-mono-sm text-on-surface">triage-prompt.txt</span>
-                    <span className="text-label-sm text-on-surface-variant">
-                      Read-only first · Writes ask approval
-                    </span>
-                  </div>
-                  <pre className="p-4 text-mono-sm leading-6 whitespace-pre-wrap text-on-surface">
-                    {selectedPrompt}
-                  </pre>
-                </div>
+                <CodeBlock
+                  code={selectedPrompt}
+                  filename="triage-prompt.txt"
+                  language="text"
+                  wrap
+                />
               )}
 
               {inspectorTab === 'history' && (
@@ -634,7 +616,7 @@ export function Incidents({
             </div>
 
             {/* Recommended Triage Action Card */}
-            <article className="flex flex-col gap-3 rounded-[8px] border border-outline-variant bg-surface-lowest p-4">
+            <article className="aui-card flex flex-col gap-3 p-4">
               <header className="flex items-center justify-between gap-2">
                 <h3 className="text-title-md text-on-surface">Start local triage run</h3>
                 <span className="text-label-sm text-on-surface-variant">
@@ -706,27 +688,26 @@ function IncidentCard({
   const age = formatRelativeAge(issue.lastSeen)
   const level = issue.level ?? 'error'
   const shortLabel = issue.shortId ?? `#${issue.id}`
-  const badge = levelBadgeStyle(level)
+  const tone = levelBadgeTone(level)
 
   return (
     <li
       onClick={onSelect}
-      className={`interactive-card flex cursor-pointer flex-col gap-2 rounded-[8px] bg-surface-lowest p-4 ${
+      className={`interactive-card flex cursor-pointer flex-col gap-2 rounded-[10px] border p-4 ${
         selected
-          ? 'border-2 border-primary shadow-2xs'
-          : 'border border-outline-variant hover:border-outline hover:bg-surface-low'
+          ? 'border-primary/45 bg-info-container/25 ring-1 ring-primary/15'
+          : 'border-outline-variant bg-surface-lowest hover:border-outline hover:bg-surface-container/40'
       }`}
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-mono-sm text-on-surface-variant tabular-nums">{shortLabel}</span>
-          <span className={`badge uppercase ${badge.pill}`}>
-            <span className={`size-1.5 rounded-full ${badge.dot}`} aria-hidden />
-            <span>{level}</span>
+          <span className="text-mono-sm font-medium text-on-surface-variant tabular-nums">
+            {shortLabel}
           </span>
-          {issue.unhandled && (
-            <span className="badge bg-error-container text-on-error-container">Unhandled</span>
-          )}
+          <Badge tone={tone} dot className="uppercase">
+            {level}
+          </Badge>
+          {issue.unhandled && <Badge tone="danger">Unhandled</Badge>}
         </div>
         {age && (
           <span

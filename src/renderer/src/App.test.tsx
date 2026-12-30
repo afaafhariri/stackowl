@@ -80,7 +80,7 @@ describe('chat screen', () => {
       result: { total: 2 }
     })
     expect(chatArea().getByText('Done')).toBeTruthy()
-    expect(chatArea().getByText(/"total": 2/)).toBeTruthy()
+    expect(screen.getByTestId('tool-t1').textContent).toContain('"total": 2')
   })
 
   it('approval card shows exact arguments and sends one answer', async () => {

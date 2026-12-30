@@ -8,6 +8,8 @@ import type {
 } from '../../../shared/ipc-contract'
 import type { SettingsState } from '../state/useSettings'
 import { SelectField } from './Controls'
+import { Badge } from './ui/badge'
+import { Switch } from './ui/switch'
 
 const SECRETS: Array<{
   name: SecretName
@@ -109,7 +111,7 @@ export function Settings({ state }: { state: SettingsState }): React.JSX.Element
               title="Tools"
               description="Registered tools, allowed HTTPS hosts, and approval rules."
             >
-              <ul className="divide-y divide-outline-variant rounded-[8px] border border-outline-variant bg-surface-lowest">
+              <ul className="aui-card divide-y divide-outline-variant">
                 {settings.tools.map((tool) => (
                   <li key={tool.name} className="flex items-start gap-3 px-4 py-3.5">
                     <div className="min-w-0 flex-1">
@@ -121,7 +123,7 @@ export function Settings({ state }: { state: SettingsState }): React.JSX.Element
                         {tool.networkHosts.length > 0 ? (
                           <>
                             Can reach{' '}
-                            <span className="font-mono text-on-surface">
+                            <span className="font-mono text-info">
                               {tool.networkHosts.join(', ')}
                             </span>{' '}
                             over HTTPS
@@ -132,14 +134,12 @@ export function Settings({ state }: { state: SettingsState }): React.JSX.Element
                       </div>
                     </div>
                     {tool.effect === 'read' ? (
-                      <span className="badge bg-surface-high text-on-surface-variant">
-                        Read-only
-                      </span>
+                      <Badge tone="neutral">Read-only</Badge>
                     ) : tool.alwaysAllowed ? (
                       <div className="flex shrink-0 items-center gap-2">
-                        <span className="badge bg-info-container text-on-info-container">
+                        <Badge tone="purple" dot>
                           Always allowed
-                        </span>
+                        </Badge>
                         <button
                           type="button"
                           className="btn-secondary px-2.5 py-1 text-xs"
@@ -150,9 +150,9 @@ export function Settings({ state }: { state: SettingsState }): React.JSX.Element
                         </button>
                       </div>
                     ) : (
-                      <span className="badge bg-warning-container text-on-warning-container">
+                      <Badge tone="warning" dot>
                         Asks first
-                      </span>
+                      </Badge>
                     )}
                   </li>
                 ))}
@@ -176,10 +176,10 @@ function Section({
 }): React.JSX.Element {
   return (
     <section
-      className="flex flex-col gap-4 rounded-[8px] border border-outline-variant bg-surface-low p-6"
+      className="flex flex-col gap-3.5 rounded-[14px] bg-surface-container/50 p-5"
       aria-label={title}
     >
-      <header className="flex flex-col gap-0.5">
+      <header className="flex flex-col gap-0.5 px-0.5">
         <h2 className="text-headline-md text-on-surface">{title}</h2>
         {description && <p className="text-body-sm text-on-surface-variant">{description}</p>}
       </header>
@@ -219,22 +219,19 @@ function SecretField({
   }
 
   return (
-    <div className="flex flex-col gap-2.5 rounded-[8px] border border-outline-variant bg-surface-lowest p-4">
+    <div className="aui-card flex flex-col gap-2.5 p-4">
       <div className="flex items-center gap-2">
-        <KeyRound className="size-4 text-on-surface-variant" aria-hidden />
+        <KeyRound className="size-4 text-info" aria-hidden />
         <label htmlFor={inputId} className="text-title-md text-on-surface">
           {label}
         </label>
-        <span
-          className={`badge ml-auto ${
-            isSet
-              ? 'bg-success-container text-on-success-container'
-              : 'bg-surface-high text-on-surface-variant'
-          }`}
+        <Badge
+          tone={isSet ? 'success' : 'neutral'}
+          icon={isSet ? <Check className="size-3" aria-hidden /> : undefined}
+          className="ml-auto"
         >
-          {isSet && <Check className="size-3" aria-hidden />}
-          <span>{isSet ? 'Saved' : 'Not set'}</span>
-        </span>
+          {isSet ? 'Saved' : 'Not set'}
+        </Badge>
       </div>
       <p className="text-body-sm text-on-surface-variant">{help}</p>
       <form
@@ -294,7 +291,7 @@ function SentrySection({
 }): React.JSX.Element {
   const [message, setMessage] = useState<Message>(null)
   return (
-    <div className="flex flex-col gap-3 rounded-[8px] border border-outline-variant bg-surface-lowest p-4">
+    <div className="aui-card flex flex-col gap-3 p-4">
       <SentryForm
         key={`${settings.sentryOrg}:${settings.sentryProject}:${settings.sentryHost}`}
         state={state}
@@ -365,18 +362,19 @@ function SentryForm({
       <div className="flex flex-wrap items-center gap-2 text-body-sm">
         <span className="text-on-surface-variant">Target:</span>
         <span className="text-mono-sm text-on-surface">{targetSummary}</span>
-        <span
-          className={`badge ml-auto ${
+        <Badge
+          tone={
             connected
-              ? 'bg-success-container text-on-success-container'
+              ? 'success'
               : settings.sentryTokenSet || settings.sentryOrg
-                ? 'bg-warning-container text-on-warning-container'
-                : 'bg-surface-high text-on-surface-variant'
-          }`}
+                ? 'warning'
+                : 'neutral'
+          }
+          icon={connected ? <Check className="size-3" aria-hidden /> : undefined}
+          className="ml-auto"
         >
-          {connected && <Check className="size-3" aria-hidden />}
-          <span>{statusLabel}</span>
-        </span>
+          {statusLabel}
+        </Badge>
       </div>
       <p className="text-body-sm text-on-surface-variant">
         Configure your Sentry organization slug, optional default project, and HTTPS hostname (leave
@@ -479,7 +477,7 @@ function GitHubSection({
 }): React.JSX.Element {
   const [message, setMessage] = useState<Message>(null)
   return (
-    <div className="flex flex-col gap-3 rounded-[8px] border border-outline-variant bg-surface-lowest p-4">
+    <div className="aui-card flex flex-col gap-3 p-4">
       <GitHubWriteAllowlistForm
         key={settings.githubAllowedWriteRepos.join('\n')}
         state={state}
@@ -545,16 +543,13 @@ function GitHubWriteAllowlistForm({
       <div className="flex flex-wrap items-center gap-2 text-body-sm">
         <span className="text-on-surface-variant">Write scope:</span>
         <span className="text-mono-sm text-on-surface">{statusLabel}</span>
-        <span
-          className={`badge ml-auto ${
-            settings.githubTokenSet
-              ? 'bg-success-container text-on-success-container'
-              : 'bg-surface-high text-on-surface-variant'
-          }`}
+        <Badge
+          tone={settings.githubTokenSet ? 'success' : 'neutral'}
+          icon={settings.githubTokenSet ? <Check className="size-3" aria-hidden /> : undefined}
+          className="ml-auto"
         >
-          {settings.githubTokenSet && <Check className="size-3" aria-hidden />}
-          <span>{settings.githubTokenSet ? 'Connected' : 'Not connected'}</span>
-        </span>
+          {settings.githubTokenSet ? 'Connected' : 'Not connected'}
+        </Badge>
       </div>
       <p className="text-body-sm text-on-surface-variant">
         Optionally restrict <span className="font-mono text-on-surface">github_create_issue</span>{' '}
@@ -617,7 +612,7 @@ function RedactionSection({
   }
 
   return (
-    <div className="divide-y divide-outline-variant rounded-[8px] border border-outline-variant bg-surface-lowest">
+    <div className="aui-card divide-y divide-outline-variant">
       <div className="flex items-start gap-3 px-4 py-3.5">
         <ShieldCheck className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
         <div className="min-w-0 flex-1">
@@ -627,35 +622,26 @@ function RedactionSection({
             and session cookies are always hidden before messages or tool results reach the model.
           </p>
         </div>
-        <span className="badge bg-success-container text-on-success-container">
-          <span className="size-1.5 rounded-full bg-success" aria-hidden />
-          <span>Always on</span>
-        </span>
+        <Badge tone="success" dot>
+          Always on
+        </Badge>
       </div>
-      <div className="flex items-start gap-3 px-4 py-3.5">
-        <div className="min-w-0 flex-1">
-          <label htmlFor={toggleId} className="cursor-pointer text-title-md text-on-surface">
-            Mask PII in logs and messages
-          </label>
-          <p className="mt-0.5 text-body-sm text-on-surface-variant">
-            Replaces email addresses and IP addresses before sending data to the model. Turn off
-            temporarily when debugging an IP- or user-specific incident.
-          </p>
-          {error && (
-            <p role="status" className="mt-1 text-label-sm text-error">
-              {error}
-            </p>
-          )}
-        </div>
-        <input
+      <div className="px-4 py-3.5">
+        <Switch
           id={toggleId}
-          type="checkbox"
-          role="switch"
+          aria-label="Mask PII in logs and messages"
+          placement="end"
           checked={piiMasking}
           disabled={busy}
           onChange={(e) => void toggle(e.target.checked)}
-          className="mt-1 size-4 shrink-0 cursor-pointer rounded-[4px] border-outline-variant accent-primary"
+          label="Mask PII in logs and messages"
+          description="Replaces email addresses and IP addresses before sending data to the model. Turn off temporarily when debugging an IP- or user-specific incident."
         />
+        {error && (
+          <p role="status" className="mt-1.5 text-label-sm text-error">
+            {error}
+          </p>
+        )}
       </div>
     </div>
   )
@@ -680,7 +666,7 @@ function TokenLimit({ state }: { state: SettingsState }): React.JSX.Element {
   const format = (n: number): string => n.toLocaleString('en')
 
   return (
-    <div className="flex flex-col gap-3 rounded-[8px] border border-outline-variant bg-surface-lowest p-4">
+    <div className="aui-card flex flex-col gap-3 p-4">
       <p className="text-body-md text-on-surface tabular-nums">
         Used today: <span className="font-mono font-medium">{format(usage.tokensToday)}</span>{' '}
         tokens
@@ -781,7 +767,7 @@ function ModelSection({
 }): React.JSX.Element {
   const [message, setMessage] = useState<Message>(null)
   return (
-    <div className="flex flex-col gap-3 rounded-[8px] border border-outline-variant bg-surface-lowest p-4">
+    <div className="aui-card flex flex-col gap-3 p-4">
       <ModelPicker
         key={`${settings.llmProvider}:${settings.llmModelId}:${settings.modelSource}`}
         state={state}

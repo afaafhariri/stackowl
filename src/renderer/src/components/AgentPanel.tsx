@@ -104,7 +104,7 @@ export function AgentPanel({
       <div className="border-b border-outline-variant px-4 py-4">
         <div className="text-label-sm tracking-wide text-on-surface-variant uppercase">Agent</div>
         <div
-          className="mt-2 rounded-[8px] border border-outline-variant bg-surface-lowest p-3 transition-colors duration-200 ease-out"
+          className="aui-card mt-2 p-3 transition-colors duration-200 ease-out"
           role="status"
           aria-label="Agent status"
         >
@@ -115,9 +115,7 @@ export function AgentPanel({
             <span>{status.text}</span>
           </div>
           {status.tool && (
-            <div className="mt-1 truncate pl-4 text-mono-sm text-on-surface-variant">
-              {status.tool}
-            </div>
+            <div className="mt-1 truncate pl-4 text-mono-sm text-info">{status.tool}</div>
           )}
         </div>
         {status.openSettings && onOpenSettings && (

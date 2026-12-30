@@ -8,6 +8,9 @@ import type {
 import { useResizablePane } from '../state/useResizablePane'
 import { SegmentedTabs } from './Controls'
 import { ResizeHandle } from './ResizeHandle'
+import { Badge } from './ui/badge'
+import { CodeBlock } from './ui/code-block'
+import { EmptyState } from './ui/empty-state'
 
 type LogFilter = 'all' | 'investigations' | 'warnings'
 
@@ -160,18 +163,17 @@ export function AgentLogs({
             <button
               type="button"
               onClick={() => setSelected('live')}
-              className={`interactive-card flex w-full flex-col gap-1.5 rounded-[8px] bg-surface-lowest p-4 text-left ${
+              className={`interactive-card flex w-full flex-col gap-1.5 rounded-[10px] border p-4 text-left ${
                 selected === 'live'
-                  ? 'border-2 border-primary shadow-2xs'
-                  : 'border border-outline-variant hover:border-outline hover:bg-surface-low'
+                  ? 'border-primary/45 bg-info-container/25 ring-1 ring-primary/15'
+                  : 'border-outline-variant bg-surface-lowest hover:border-outline hover:bg-surface-container/40'
               }`}
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="text-mono-sm text-on-surface-variant">activity.jsonl</span>
-                <span className="badge bg-info-container text-on-info-container">
-                  <span className="size-1.5 rounded-full bg-info" aria-hidden />
-                  <span>Live stream</span>
-                </span>
+                <Badge tone="info" live>
+                  Live stream
+                </Badge>
               </div>
               <h2 className="text-title-md text-on-surface">
                 {filter === 'warnings' ? 'Warnings, redactions & errors' : 'All local agent events'}
@@ -191,20 +193,19 @@ export function AgentLogs({
                 key={inv.id}
                 type="button"
                 onClick={() => setSelected(inv.id)}
-                className={`interactive-card flex w-full flex-col gap-1.5 rounded-[8px] bg-surface-lowest p-4 text-left ${
+                className={`interactive-card flex w-full flex-col gap-1.5 rounded-[10px] border p-4 text-left ${
                   active
-                    ? 'border-2 border-primary shadow-2xs'
-                    : 'border border-outline-variant hover:border-outline hover:bg-surface-low'
+                    ? 'border-primary/45 bg-info-container/25 ring-1 ring-primary/15'
+                    : 'border-outline-variant bg-surface-lowest hover:border-outline hover:bg-surface-container/40'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="truncate text-mono-sm text-on-surface-variant tabular-nums">
                     {inv.sentryIssue ?? inv.id.slice(0, 8)}
                   </span>
-                  <span className="badge bg-success-container text-on-success-container">
-                    <span className="size-1.5 rounded-full bg-success" aria-hidden />
-                    <span>Saved</span>
-                  </span>
+                  <Badge tone="success" dot>
+                    Saved
+                  </Badge>
                 </div>
                 <h2 className="truncate text-title-md text-on-surface">{inv.title}</h2>
                 <div className="flex flex-wrap items-center gap-2 text-body-sm text-on-surface-variant tabular-nums">
@@ -227,12 +228,11 @@ export function AgentLogs({
           })}
 
           {filter === 'investigations' && investigations.length === 0 && (
-            <div className="rounded-[8px] border border-outline-variant bg-surface-lowest p-6 text-center">
-              <p className="text-title-md text-on-surface">No saved investigations yet</p>
-              <p className="mt-1 text-body-sm text-on-surface-variant">
-                Completed triage runs are stored locally so you can reopen or export postmortems.
-              </p>
-            </div>
+            <EmptyState
+              icon={<Terminal className="size-5 text-on-surface-variant" aria-hidden />}
+              title="No saved investigations yet"
+              text="Completed triage runs are stored locally so you can reopen or export postmortems."
+            />
           )}
         </div>
       </section>
@@ -306,59 +306,58 @@ export function AgentLogs({
             </div>
           </div>
 
-          <div className="overflow-hidden rounded-[8px] border border-outline-variant bg-surface-low">
-            <div className="flex items-center justify-between border-b border-outline-variant bg-surface-container px-4 py-2">
-              <span className="inline-flex items-center gap-1.5 text-mono-sm text-on-surface">
-                <Terminal className="size-3.5 text-on-surface-variant" aria-hidden />
-                <span>
-                  {selectedInvestigation
-                    ? `investigations/${selectedInvestigation.id}.json`
-                    : 'userData/activity.jsonl'}
+          {selectedInvestigation ? (
+            <CodeBlock
+              code={logText}
+              filename={`investigations/${selectedInvestigation.id}.json`}
+              language="yaml"
+              wrap
+            />
+          ) : (
+            <div className="aui-card overflow-hidden">
+              <div className="flex items-center justify-between border-b border-outline-variant bg-surface-container/60 px-4 py-2">
+                <span className="inline-flex items-center gap-1.5 text-mono-sm text-on-surface">
+                  <Terminal className="size-3.5 text-info" aria-hidden />
+                  <span>userData/activity.jsonl</span>
                 </span>
-              </span>
-              <span className="text-label-sm text-on-surface-variant tabular-nums">
-                {selectedInvestigation
-                  ? `${selectedInvestigation.messageCount} messages`
-                  : `${filteredActivity.length} events`}
-              </span>
-            </div>
-
-            {selectedInvestigation ? (
-              <pre className="overflow-x-auto p-4 text-mono-sm leading-6 whitespace-pre-wrap text-on-surface">
-                {logText}
-              </pre>
-            ) : filteredActivity.length === 0 ? (
-              <div className="p-6 text-body-sm text-on-surface-variant">
-                No activity recorded yet. Start an investigation or open the Triage queue to see
-                live events here.
+                <span className="text-label-sm text-on-surface-variant tabular-nums">
+                  {filteredActivity.length} events
+                </span>
               </div>
-            ) : (
-              <ol className="divide-y divide-outline-variant/50 p-2 font-mono text-mono-sm">
-                {filteredActivity.map((entry) => (
-                  <li
-                    key={entry.id}
-                    className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 rounded-[4px] px-2.5 py-1.5 hover:bg-surface-container/60"
-                  >
-                    <time
-                      dateTime={entry.at}
-                      className="shrink-0 text-on-surface-variant tabular-nums"
+
+              {filteredActivity.length === 0 ? (
+                <div className="p-6 text-body-sm text-on-surface-variant">
+                  No activity recorded yet. Start an investigation or open the Triage queue to see
+                  live events here.
+                </div>
+              ) : (
+                <ol className="divide-y divide-outline-variant/50 p-2 font-mono text-mono-sm">
+                  {filteredActivity.map((entry) => (
+                    <li
+                      key={entry.id}
+                      className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 rounded-[6px] px-2.5 py-1.5 hover:bg-surface-container/60"
                     >
-                      {formatLogTime(entry.at)}
-                    </time>
-                    <span className={`shrink-0 font-medium ${TONE_COLOR[entry.tone]}`}>
-                      [{TONE_TAG[entry.tone].trim()}]
-                    </span>
-                    <span className="text-on-surface">{entry.label}</span>
-                    {entry.detail && (
-                      <span className="min-w-0 break-all text-on-surface-variant">
-                        — {entry.detail}
+                      <time
+                        dateTime={entry.at}
+                        className="shrink-0 text-on-surface-variant tabular-nums"
+                      >
+                        {formatLogTime(entry.at)}
+                      </time>
+                      <span className={`shrink-0 font-medium ${TONE_COLOR[entry.tone]}`}>
+                        [{TONE_TAG[entry.tone].trim()}]
                       </span>
-                    )}
-                  </li>
-                ))}
-              </ol>
-            )}
-          </div>
+                      <span className="text-on-surface">{entry.label}</span>
+                      {entry.detail && (
+                        <span className="min-w-0 break-all text-on-surface-variant">
+                          — {entry.detail}
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </div>
+          )}
         </div>
       </section>
     </div>

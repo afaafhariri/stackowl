@@ -97,7 +97,7 @@ export function SplashScreen({
             aria-hidden
             className="splash-ring pointer-events-none absolute size-28 rounded-[30px] border border-outline-variant"
           />
-          <div className="splash-emblem-enter relative rounded-[26px] shadow-sm">
+          <div className="splash-emblem-enter relative rounded-[26px] shadow-sm [--on-primary:#fafafa] [--primary:#18181b] dark:[--on-primary:#fafafa] dark:[--primary:#27272e]">
             <StackOwlEmblem className="size-24" animated />
           </div>
         </div>

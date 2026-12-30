@@ -73,7 +73,7 @@ export function SegmentedTabs<T extends string>({
       {pill && (
         <span
           aria-hidden
-          className={`pointer-events-none absolute top-1 bottom-1 left-0 rounded-[6px] border border-outline-variant bg-surface-lowest shadow-2xs ${
+          className={`pointer-events-none absolute top-1 bottom-1 left-0 rounded-[7px] bg-surface-lowest shadow-xs ring-1 ring-outline-variant ${
             pill.animate
               ? 'transition-[transform,width] duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none'
               : ''

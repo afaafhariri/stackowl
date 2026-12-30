@@ -18,11 +18,13 @@ import { isBusy, type ChatMessage } from '../state/transcript'
 import { StackOwlEmblem } from './BrandMark'
 import { Markdown } from './Markdown'
 import { ApprovalCard, ToolCard } from './ToolCards'
+import { Badge } from './ui/badge'
+import { ThinkingLoader } from './ui/thinking-loader'
 
 const SUGGESTIONS = [
-  { text: 'Triage top unresolved Sentry error', icon: ShieldAlert },
-  { text: 'Check failing deploys in my repo', icon: GitBranch },
-  { text: 'Run offline incident demo', icon: Play }
+  { text: 'Triage top unresolved Sentry error', icon: ShieldAlert, iconTone: 'text-error' },
+  { text: 'Check failing deploys in my repo', icon: GitBranch, iconTone: 'text-purple' },
+  { text: 'Run offline incident demo', icon: Play, iconTone: 'text-info' }
 ]
 
 export function Chat({
@@ -118,10 +120,12 @@ function EmptyState({
   return (
     <div className="animate-panel-enter flex h-full flex-col items-center justify-center gap-6 px-6 text-center">
       <div className="flex max-w-lg flex-col items-center">
-        <StackOwlEmblem className="mb-4 size-14 transition-transform duration-200 ease-out hover:scale-[1.04]" />
-        <span className="badge mb-2.5 bg-surface-high text-on-surface-variant">
+        <div className="mb-4 [--on-primary:#fafafa] [--primary:#18181b] dark:[--on-primary:#fafafa] dark:[--primary:#27272e]">
+          <StackOwlEmblem className="size-14 transition-transform duration-200 ease-out hover:scale-[1.04]" />
+        </div>
+        <Badge tone="purple" dot className="mb-2.5">
           Local-first triage console
-        </span>
+        </Badge>
         <h1 className="text-headline-lg text-on-surface">StackOwl Incident Triage</h1>
         <p className="mt-2 text-body-md text-on-surface-variant">
           Investigate Sentry errors, correlate GitHub commits and PRs, and draft fixes. Secrets are
@@ -129,7 +133,7 @@ function EmptyState({
         </p>
       </div>
       <div className="flex flex-wrap justify-center gap-2.5">
-        {SUGGESTIONS.map(({ text, icon: Icon }) => (
+        {SUGGESTIONS.map(({ text, icon: Icon, iconTone }) => (
           <button
             key={text}
             type="button"
@@ -137,7 +141,7 @@ function EmptyState({
             disabled={disabled}
             onClick={() => onPick(text)}
           >
-            <Icon className="size-4 text-on-surface-variant" aria-hidden />
+            <Icon className={`size-4 ${iconTone}`} aria-hidden />
             <span>{text}</span>
           </button>
         ))}
@@ -160,7 +164,7 @@ function Message({
   if (message.role === 'user') {
     return (
       <div className="animate-message-enter flex justify-end">
-        <div className="max-w-[82%] rounded-[8px] bg-primary px-4 py-2.5 text-body-md whitespace-pre-wrap text-on-primary">
+        <div className="max-w-[82%] rounded-[14px] rounded-br-[4px] bg-primary px-4 py-2.5 text-body-md whitespace-pre-wrap text-on-primary shadow-xs">
           {message.text}
         </div>
       </div>
@@ -206,13 +210,12 @@ function Message({
       )}
       {message.text && <Markdown text={message.text} />}
       {thinking && (
-        <div
-          className="inline-flex w-fit items-center gap-1.5 rounded-full border border-outline-variant bg-surface-low px-3 py-1.5 text-on-surface-variant"
-          aria-label="Thinking"
-        >
-          <span className="dot" />
-          <span className="dot [animation-delay:150ms]" />
-          <span className="dot [animation-delay:300ms]" />
+        <div aria-label="Thinking" className="w-fit">
+          <ThinkingLoader
+            size="sm"
+            variant="pill"
+            phases={['Thinking', 'Correlating stack trace', 'Checking context']}
+          />
         </div>
       )}
       {message.ended === 'cancelled' && (
@@ -378,10 +381,9 @@ function InvestigationSwitcher({
       </button>
 
       {active && active.redactedCount > 0 && (
-        <span className="badge bg-warning-container text-on-warning-container tabular-nums">
-          <EyeOff className="size-3" aria-hidden />
+        <Badge tone="warning" icon={<EyeOff className="size-3" aria-hidden />}>
           {active.redactedCount} redacted
-        </span>
+        </Badge>
       )}
 
       {open && (

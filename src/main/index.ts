@@ -83,7 +83,7 @@ function createWindow(): void {
     minWidth: 760,
     minHeight: 560,
     show: false,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#141313' : '#FDF8F8',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#111115' : '#F8F9FB',
     autoHideMenuBar: true,
     ...(process.platform === 'linux' ? { icon } : {}),
     webPreferences: {
