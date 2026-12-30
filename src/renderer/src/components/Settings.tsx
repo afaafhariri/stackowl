@@ -7,7 +7,10 @@ import type {
   Settings as SettingsData
 } from '../../../shared/ipc-contract'
 import type { SettingsState } from '../state/useSettings'
+import type { WatchdogState } from '../state/useWatchdog'
 import { SelectField } from './Controls'
+import { PlaybooksSection } from './PlaybooksSection'
+import { WatchdogSection } from './WatchdogSection'
 import { Badge } from './ui/badge'
 import { Switch } from './ui/switch'
 
@@ -37,7 +40,13 @@ const SECRETS: Array<{
   }
 ]
 
-export function Settings({ state }: { state: SettingsState }): React.JSX.Element {
+export function Settings({
+  state,
+  watchdog
+}: {
+  state: SettingsState
+  watchdog?: WatchdogState
+}): React.JSX.Element {
   const { settings, loadError, refresh } = state
   // A run may have changed something since the last load (e.g. an "Always allow").
   useEffect(() => {
@@ -88,6 +97,18 @@ export function Settings({ state }: { state: SettingsState }): React.JSX.Element
               description="Target Sentry organization, optional project scope, and HTTPS host."
             >
               <SentrySection state={state} settings={settings} />
+            </Section>
+            <Section
+              title="Sentry watchdog & notifications"
+              description="Optional background queue polling, quiet hours, and menu bar tray alerts."
+            >
+              <WatchdogSection state={state} config={settings.watchdog} watchdog={watchdog} />
+            </Section>
+            <Section
+              title="Triage playbooks"
+              description="Reusable local runbook templates launchable from Chat, Incident Inspector, or Command Palette."
+            >
+              <PlaybooksSection state={state} playbooks={settings.playbooks} />
             </Section>
             <Section
               title="GitHub"

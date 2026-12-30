@@ -4,6 +4,7 @@ import type { AgentApi, AgentInfo, PostmortemExportMode } from '../../shared/ipc
 import { AgentLogs } from './components/AgentLogs'
 import { AgentPanel, type ExportFeedback } from './components/AgentPanel'
 import { Chat } from './components/Chat'
+import { CommandPalette } from './components/CommandPalette'
 import { ConsoleHeader } from './components/ConsoleHeader'
 import { Incidents } from './components/Incidents'
 import { Rail, type View } from './components/Rail'
@@ -17,6 +18,7 @@ import { useInvestigations } from './state/useInvestigations'
 import { useResizablePane } from './state/useResizablePane'
 import { useSettings } from './state/useSettings'
 import { useTheme } from './state/useTheme'
+import { useWatchdog } from './state/useWatchdog'
 
 /** The mock ignores LLM_MODEL_ID, so it isn't shown for it. */
 function modelLabel(provider: string, modelId: string | null): string {
@@ -36,6 +38,8 @@ export default function App({
   const [view, setView] = useState<View>('chat')
   const [info, setInfo] = useState<AgentInfo | null>(null)
   const [splashVisible, setSplashVisible] = useState(showSplash)
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  const [focusedIssueId, setFocusedIssueId] = useState<string | null>(null)
   const { theme, toggleTheme } = useTheme()
   const sidebarPane = useResizablePane({
     storageKey: 'stackowl:pane:sidebar',
@@ -53,31 +57,53 @@ export default function App({
   const settings = useSettings(agent)
   const activity = useActivity(agent)
   const investigations = useInvestigations(agent)
+  const watchdog = useWatchdog(agent)
   const { stop, reset } = chat
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       const mod = e.metaKey || e.ctrlKey
-      if (e.key === 'Escape') {
-        stop()
+      if (mod && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setPaletteOpen((prev) => !prev)
+      } else if (e.key === 'Escape') {
+        if (paletteOpen) {
+          setPaletteOpen(false)
+        } else {
+          stop()
+        }
       } else if (mod && e.key.toLowerCase() === 'n') {
         e.preventDefault()
+        setPaletteOpen(false)
         reset()
         setView('chat')
       } else if (mod && e.key.toLowerCase() === 'i') {
         e.preventDefault()
+        setPaletteOpen(false)
         setView('incidents')
       } else if (mod && e.key.toLowerCase() === 'l') {
         e.preventDefault()
+        setPaletteOpen(false)
         setView('logs')
       } else if (mod && e.key === ',') {
         e.preventDefault()
+        setPaletteOpen(false)
         setView('settings')
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [stop, reset])
+  }, [stop, reset, paletteOpen])
+
+  useEffect(
+    () =>
+      agent.onOpenIncident?.((issueId) => {
+        setFocusedIssueId(issueId)
+        setView('incidents')
+        if (issueId) void watchdog.markRead(issueId)
+      }),
+    [agent, watchdog]
+  )
 
   useEffect(() => {
     void agent.info().then((result) => result.ok && setInfo(result.value))
@@ -178,6 +204,7 @@ export default function App({
         settings={s}
         investigationsCount={investigations.items.length}
         activityCount={activity.length}
+        unreadAlertsCount={watchdog.status.unreadCount}
         theme={theme}
         onToggleTheme={toggleTheme}
         width={sidebarPane.width}
@@ -194,7 +221,11 @@ export default function App({
       />
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <ConsoleHeader view={view} workspaceName={workspaceName} />
+        <ConsoleHeader
+          view={view}
+          workspaceName={workspaceName}
+          onOpenCommandPalette={() => setPaletteOpen(true)}
+        />
 
         {configError && (
           <div
@@ -214,6 +245,10 @@ export default function App({
                 busy={isBusy(chat.transcript)}
                 disabled={configError !== null}
                 investigations={investigations.items}
+                playbooks={s?.playbooks ?? []}
+                watchdog={watchdog}
+                selectedIssueId={focusedIssueId}
+                onSelectIssue={setFocusedIssueId}
                 onInvestigate={(prompt) => {
                   if (chat.startNew(prompt)) setView('chat')
                 }}
@@ -231,12 +266,13 @@ export default function App({
                 chat={chat}
                 disabled={configError !== null}
                 investigations={investigations.items}
+                playbooks={s?.playbooks ?? []}
                 onSelectInvestigation={handleSelectInvestigation}
                 onDeleteInvestigation={handleDeleteInvestigation}
                 onNewInvestigation={() => chat.reset()}
               />
             ) : (
-              <Settings state={settings} />
+              <Settings state={settings} watchdog={watchdog} />
             )}
           </div>
         </main>
@@ -266,6 +302,40 @@ export default function App({
         version={info?.version ?? null}
         width={agentPane.width}
       />
+
+      {paletteOpen && (
+        <CommandPalette
+          open={paletteOpen}
+          onClose={() => setPaletteOpen(false)}
+          agent={agent}
+          theme={theme}
+          busy={isBusy(chat.transcript)}
+          disabled={configError !== null}
+          canExport={canExport}
+          playbooks={s?.playbooks ?? []}
+          investigations={investigations.items}
+          onNavigate={setView}
+          onNewChat={() => {
+            chat.reset()
+            setView('chat')
+          }}
+          onToggleTheme={toggleTheme}
+          onRunPrompt={(prompt) => {
+            if (chat.startNew(prompt)) setView('chat')
+          }}
+          onSelectInvestigation={handleSelectInvestigation}
+          onInspectIncident={(issueId) => {
+            setFocusedIssueId(issueId)
+            setView('incidents')
+          }}
+          onExportPostmortem={(mode) => {
+            void handleExportPostmortem(mode)
+          }}
+          onCheckWatchdog={() => {
+            void watchdog.checkNow()
+          }}
+        />
+      )}
     </div>
   )
 }

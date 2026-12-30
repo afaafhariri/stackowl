@@ -1,4 +1,6 @@
 import { act } from '@testing-library/react'
+import { defaultPlaybooks } from '../../../core/playbooks'
+import { defaultWatchdogConfig, initialWatchdogStatus } from '../../../core/watchdog'
 import type {
   ActivityEntry,
   AgentApi,
@@ -17,7 +19,10 @@ import type {
   RunEventParams,
   SecretName,
   SentryConfig,
-  Settings
+  Settings,
+  TriagePlaybook,
+  WatchdogConfig,
+  WatchdogStatus
 } from '../../../shared/ipc-contract'
 
 const ok = <T>(value: T): Promise<Result<T>> => Promise.resolve({ ok: true, value })
@@ -48,8 +53,16 @@ export class FakeAgent implements AgentApi {
   githubAllowedWriteRepos: string[] = []
   /** Next setGithubAllowedWriteRepos fails with this message, if set. */
   rejectGithubAllowedWriteRepos: string | null = null
+  /** Saved triage playbooks. */
+  playbooks: TriagePlaybook[] = defaultPlaybooks()
+  /** Saved watchdog configuration. */
+  watchdog: WatchdogConfig = defaultWatchdogConfig()
+  /** Current watchdog runtime status. */
+  watchdogState: WatchdogStatus = initialWatchdogStatus(false)
   private listeners = new Set<(params: RunEventParams) => void>()
   private activityListeners = new Set<(entry: ActivityEntry) => void>()
+  private watchdogListeners = new Set<(status: WatchdogStatus) => void>()
+  private openIncidentListeners = new Set<(issueId: string | null) => void>()
   /** The saved log, oldest first, as main would return it. */
   activityLog: ActivityEntry[] = []
   /** What `listIncidents` returns. Defaults to offline demo incidents. */
@@ -119,6 +132,8 @@ export class FakeAgent implements AgentApi {
       sentryHost: this.sentry.host,
       usage: { ...this.usage },
       piiMasking: this.piiMasking,
+      playbooks: this.playbooks.map((p) => ({ ...p })),
+      watchdog: { ...this.watchdog },
       tools: [
         {
           name: 'github_list_pull_requests',
@@ -222,6 +237,46 @@ export class FakeAgent implements AgentApi {
     this.githubAllowedWriteRepos = repos.map((r) => r.trim()).filter(Boolean)
     return ok(null)
   }
+  setPlaybooks(playbooks: TriagePlaybook[]): Promise<Result<null>> {
+    this.calls.push(['setPlaybooks', playbooks])
+    this.playbooks = playbooks.map((p) => ({ ...p }))
+    return ok(null)
+  }
+  setWatchdogConfig(config: WatchdogConfig): Promise<Result<null>> {
+    this.calls.push(['setWatchdogConfig', config])
+    this.watchdog = { ...config }
+    this.watchdogState = {
+      ...this.watchdogState,
+      state: config.enabled ? 'idle' : 'disabled'
+    }
+    return ok(null)
+  }
+  watchdogStatus(): Promise<Result<WatchdogStatus>> {
+    return ok({
+      ...this.watchdogState,
+      alerts: this.watchdogState.alerts.map((a) => ({ ...a }))
+    })
+  }
+  checkWatchdogNow(): Promise<Result<WatchdogStatus>> {
+    this.calls.push(['checkWatchdogNow'])
+    this.watchdogState = {
+      ...this.watchdogState,
+      lastCheckedAt: new Date().toISOString()
+    }
+    return this.watchdogStatus()
+  }
+  markWatchdogRead(issueId?: string): Promise<Result<WatchdogStatus>> {
+    this.calls.push(['markWatchdogRead', issueId])
+    const alerts = this.watchdogState.alerts.map((a) =>
+      !issueId || a.issueId === issueId ? { ...a, read: true } : a
+    )
+    this.watchdogState = {
+      ...this.watchdogState,
+      alerts,
+      unreadCount: alerts.filter((a) => !a.read).length
+    }
+    return this.watchdogStatus()
+  }
   revokeAlways(toolName: string): Promise<Result<null>> {
     this.calls.push(['revokeAlways', toolName])
     this.always.delete(toolName)
@@ -302,6 +357,21 @@ export class FakeAgent implements AgentApi {
   onActivity(listener: (entry: ActivityEntry) => void): () => void {
     this.activityListeners.add(listener)
     return () => void this.activityListeners.delete(listener)
+  }
+  onWatchdogStatus(listener: (status: WatchdogStatus) => void): () => void {
+    this.watchdogListeners.add(listener)
+    return () => void this.watchdogListeners.delete(listener)
+  }
+  onOpenIncident(listener: (issueId: string | null) => void): () => void {
+    this.openIncidentListeners.add(listener)
+    return () => void this.openIncidentListeners.delete(listener)
+  }
+  pushWatchdogStatus(status: WatchdogStatus): void {
+    this.watchdogState = status
+    act(() => this.watchdogListeners.forEach((l) => l(status)))
+  }
+  triggerOpenIncident(issueId: string | null): void {
+    act(() => this.openIncidentListeners.forEach((l) => l(issueId)))
   }
   /** Records an entry and pushes it to the window, like main does. */
   record(entry: ActivityEntry): void {

@@ -5,7 +5,9 @@ import type {
   Provider,
   SecretName,
   SentryConfig,
-  Settings
+  Settings,
+  TriagePlaybook,
+  WatchdogConfig
 } from '../../../shared/ipc-contract'
 
 export interface SettingsState {
@@ -27,6 +29,10 @@ export interface SettingsState {
   setSentryConfig(config: SentryConfig): Promise<string | null>
   /** Saves the optional allowlist of `owner/name` repos GitHub write tools may target. */
   setGithubAllowedWriteRepos(repos: string[]): Promise<string | null>
+  /** Saves reusable local triage playbooks. */
+  setPlaybooks(playbooks: TriagePlaybook[]): Promise<string | null>
+  /** Saves background Sentry watchdog settings. */
+  setWatchdogConfig(config: WatchdogConfig): Promise<string | null>
   /** Switches provider and model for the next message. */
   setModel(provider: Provider, modelId: string | null): Promise<string | null>
   /** The models a provider offers to the saved key. */
@@ -117,6 +123,24 @@ export function useSettings(agent: AgentApi): SettingsState {
     [agent, refresh]
   )
 
+  const setPlaybooks = useCallback(
+    async (playbooks: TriagePlaybook[]): Promise<string | null> => {
+      const result = await agent.setPlaybooks(playbooks)
+      await refresh()
+      return result.ok ? null : result.error.message
+    },
+    [agent, refresh]
+  )
+
+  const setWatchdogConfig = useCallback(
+    async (config: WatchdogConfig): Promise<string | null> => {
+      const result = await agent.setWatchdogConfig(config)
+      await refresh()
+      return result.ok ? null : result.error.message
+    },
+    [agent, refresh]
+  )
+
   const setModel = useCallback(
     async (provider: Provider, modelId: string | null): Promise<string | null> => {
       const result = await agent.setModel(provider, modelId)
@@ -145,6 +169,8 @@ export function useSettings(agent: AgentApi): SettingsState {
     setPiiMasking,
     setSentryConfig,
     setGithubAllowedWriteRepos,
+    setPlaybooks,
+    setWatchdogConfig,
     setModel,
     listModels
   }

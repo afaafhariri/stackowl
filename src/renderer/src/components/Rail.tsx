@@ -1,4 +1,4 @@
-import { Bug, MessageSquare, Moon, Plus, SlidersHorizontal, Sun, Terminal } from 'lucide-react'
+import { Bug, MessageSquare, Moon, Plus, Settings, Sun, Terminal } from 'lucide-react'
 import type { Settings as SettingsData } from '../../../shared/ipc-contract'
 import type { Theme } from '../state/useTheme'
 import { StackOwlMark } from './BrandMark'
@@ -16,7 +16,7 @@ const NAV_ITEMS: Array<{
   { view: 'incidents', label: 'Triage queue', ariaLabel: 'Incidents', icon: Bug },
   { view: 'chat', label: 'Triage chat', ariaLabel: 'Chat', icon: MessageSquare },
   { view: 'logs', label: 'Agent logs', ariaLabel: 'Agent logs', icon: Terminal },
-  { view: 'settings', label: 'Settings', ariaLabel: 'Settings', icon: SlidersHorizontal }
+  { view: 'settings', label: 'Settings', ariaLabel: 'Settings', icon: Settings }
 ]
 
 function missingSetupItems(settings: SettingsData | null): string[] {
@@ -38,6 +38,7 @@ export function Rail({
   settings,
   investigationsCount,
   activityCount,
+  unreadAlertsCount = 0,
   theme,
   onToggleTheme,
   width
@@ -50,6 +51,7 @@ export function Rail({
   settings: SettingsData | null
   investigationsCount: number
   activityCount: number
+  unreadAlertsCount?: number
   theme: Theme
   onToggleTheme: () => void
   width: number
@@ -100,8 +102,10 @@ export function Rail({
         <nav aria-label="Main" className="flex flex-col gap-1">
           {NAV_ITEMS.map(({ view: v, label, ariaLabel, icon: Icon }) => {
             const active = view === v
-            const badge =
-              v === 'chat' && investigationsCount > 0
+            const isAlertBadge = v === 'incidents' && unreadAlertsCount > 0
+            const badge = isAlertBadge
+              ? unreadAlertsCount
+              : v === 'chat' && investigationsCount > 0
                 ? investigationsCount
                 : v === 'logs' && activityCount > 0
                   ? activityCount
@@ -130,7 +134,13 @@ export function Rail({
                   />
                   <span className="truncate text-label-lg">{label}</span>
                 </span>
-                {badge !== null && <Badge count={badge} tone={active ? 'info' : 'neutral'} />}
+                {badge !== null && (
+                  <Badge
+                    count={badge}
+                    tone={isAlertBadge ? 'danger' : active ? 'info' : 'neutral'}
+                    live={isAlertBadge}
+                  />
+                )}
               </button>
             )
           })}

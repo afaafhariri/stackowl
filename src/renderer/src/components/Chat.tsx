@@ -1,5 +1,6 @@
 import {
   ArrowUp,
+  BookOpen,
   ChevronDown,
   EyeOff,
   GitBranch,
@@ -12,7 +13,7 @@ import {
   Trash2
 } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { Decision, InvestigationSummary } from '../../../shared/ipc-contract'
+import type { Decision, InvestigationSummary, TriagePlaybook } from '../../../shared/ipc-contract'
 import type { Chat as ChatState } from '../state/useChat'
 import { isBusy, type ChatMessage } from '../state/transcript'
 import { StackOwlEmblem } from './BrandMark'
@@ -31,6 +32,7 @@ export function Chat({
   chat,
   disabled,
   investigations = [],
+  playbooks = [],
   onSelectInvestigation,
   onDeleteInvestigation,
   onNewInvestigation
@@ -38,6 +40,7 @@ export function Chat({
   chat: ChatState
   disabled: boolean
   investigations?: InvestigationSummary[]
+  playbooks?: TriagePlaybook[]
   onSelectInvestigation?: (id: string) => void
   onDeleteInvestigation?: (id: string) => void
   onNewInvestigation?: () => void
@@ -85,7 +88,7 @@ export function Chat({
       )}
       <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto">
         {transcript.messages.length === 0 ? (
-          <EmptyState onPick={(text) => send(text)} disabled={disabled} />
+          <EmptyState onPick={(text) => send(text)} playbooks={playbooks} disabled={disabled} />
         ) : (
           <div className="mx-auto flex max-w-3xl flex-col gap-6 px-6 py-8">
             {transcript.messages.map((message, i) => (
@@ -105,20 +108,28 @@ export function Chat({
           </div>
         )}
       </div>
-      <Composer busy={busy} disabled={disabled} onSend={send} onStop={chat.stop} />
+      <Composer
+        busy={busy}
+        disabled={disabled}
+        playbooks={playbooks}
+        onSend={send}
+        onStop={chat.stop}
+      />
     </div>
   )
 }
 
 function EmptyState({
   onPick,
+  playbooks,
   disabled
 }: {
   onPick: (text: string) => void
+  playbooks: TriagePlaybook[]
   disabled: boolean
 }): React.JSX.Element {
   return (
-    <div className="animate-panel-enter flex h-full flex-col items-center justify-center gap-6 px-6 text-center">
+    <div className="animate-panel-enter flex min-h-full flex-col items-center justify-center gap-6 px-6 py-8 text-center">
       <div className="flex max-w-lg flex-col items-center">
         <div className="mb-4 [--on-primary:#fafafa] [--primary:#18181b] dark:[--on-primary:#fafafa] dark:[--primary:#27272e]">
           <StackOwlEmblem className="size-14 transition-transform duration-200 ease-out hover:scale-[1.04]" />
@@ -146,6 +157,37 @@ function EmptyState({
           </button>
         ))}
       </div>
+      {playbooks.length > 0 && (
+        <div className="flex w-full max-w-2xl flex-col gap-2.5 pt-2 text-left">
+          <div className="flex items-center justify-center gap-1.5 text-label-sm font-medium text-on-surface-variant">
+            <BookOpen className="size-3.5 text-purple" aria-hidden />
+            <span>Triage playbooks</span>
+          </div>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+            {playbooks.slice(0, 6).map((pb) => (
+              <button
+                key={pb.id}
+                type="button"
+                disabled={disabled}
+                onClick={() => onPick(pb.prompt)}
+                className="interactive-card flex flex-col gap-1.5 rounded-[10px] border border-outline-variant bg-surface-lowest p-3.5 text-left hover:border-outline hover:bg-surface-container/40 disabled:opacity-50"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate text-label-lg text-on-surface">{pb.name}</span>
+                  <Badge tone="purple" className="shrink-0">
+                    {pb.tag}
+                  </Badge>
+                </div>
+                {pb.description && (
+                  <p className="line-clamp-2 text-body-sm text-on-surface-variant">
+                    {pb.description}
+                  </p>
+                )}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   )
 }
@@ -247,28 +289,103 @@ function Message({
 function Composer({
   busy,
   disabled,
+  playbooks,
   onSend,
   onStop
 }: {
   busy: boolean
   disabled: boolean
+  playbooks: TriagePlaybook[]
   onSend: (text: string) => boolean
   onStop: () => void
 }): React.JSX.Element {
   const [draft, setDraft] = useState('')
+  const [playbooksOpen, setPlaybooksOpen] = useState(false)
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  const popoverRef = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const el = inputRef.current
     if (!el) return
     el.style.height = 'auto'
     el.style.height = `${el.scrollHeight}px`
   }, [draft])
+  useEffect(() => {
+    if (!playbooksOpen) return
+    const onPointerDown = (event: MouseEvent): void => {
+      if (popoverRef.current && !popoverRef.current.contains(event.target as Node)) {
+        setPlaybooksOpen(false)
+      }
+    }
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') setPlaybooksOpen(false)
+    }
+    window.addEventListener('mousedown', onPointerDown)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [playbooksOpen])
   const submit = (): void => {
     if (onSend(draft)) setDraft('')
   }
   return (
     <div className="border-t border-outline-variant bg-surface-lowest px-6 py-4">
-      <div className="mx-auto flex max-w-3xl items-end gap-2 rounded-[8px] border border-outline-variant bg-surface p-2 transition-colors duration-100 focus-within:border-primary focus-within:ring-1 focus-within:ring-primary">
+      <div
+        ref={popoverRef}
+        className="relative mx-auto flex max-w-3xl items-end gap-2 rounded-[8px] border border-outline-variant bg-surface p-2 transition-colors duration-100 focus-within:border-primary focus-within:ring-1 focus-within:ring-primary"
+      >
+        {playbooks.length > 0 && (
+          <button
+            type="button"
+            aria-label="Insert playbook"
+            aria-expanded={playbooksOpen}
+            title="Insert a triage playbook"
+            disabled={disabled || busy}
+            onClick={() => setPlaybooksOpen((prev) => !prev)}
+            className="btn-icon size-9 shrink-0"
+          >
+            <BookOpen className="size-4 text-purple" aria-hidden />
+          </button>
+        )}
+        {playbooksOpen && (
+          <div
+            role="menu"
+            aria-label="Triage playbooks"
+            className="animate-popover-enter absolute bottom-full left-0 z-20 mb-2 w-80 max-w-[calc(100vw-3rem)] overflow-hidden rounded-[10px] border border-outline-variant bg-surface-lowest shadow-lg"
+          >
+            <div className="border-b border-outline-variant bg-surface-low px-3 py-2 text-label-sm font-medium text-on-surface-variant">
+              Launch a triage playbook
+            </div>
+            <ul className="max-h-64 divide-y divide-outline-variant overflow-y-auto">
+              {playbooks.map((pb) => (
+                <li key={pb.id}>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setPlaybooksOpen(false)
+                      if (onSend(pb.prompt)) setDraft('')
+                    }}
+                    className="flex w-full flex-col gap-0.5 px-3 py-2.5 text-left transition-colors hover:bg-surface-low"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate text-label-lg text-on-surface">{pb.name}</span>
+                      <Badge tone="purple" className="shrink-0">
+                        {pb.tag}
+                      </Badge>
+                    </div>
+                    {pb.description && (
+                      <span className="line-clamp-1 text-body-sm text-on-surface-variant">
+                        {pb.description}
+                      </span>
+                    )}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         <textarea
           aria-label="Message"
           ref={inputRef}

@@ -16,6 +16,8 @@ import { JsonlActivityStore } from './activity-store'
 import { JsonFilePreferenceStore } from './preferences'
 import { SafeStorageSecretStore } from './secrets'
 import { applyAppHardening } from './security'
+import { StackOwlTray, showWatchdogNotification } from './tray'
+import { WatchdogRunner } from './watchdog-runner'
 
 const APP_ID = 'dev.afaafhariri.stackowl'
 
@@ -29,6 +31,10 @@ const logger: Logger = {
 }
 
 let mainWindow: BrowserWindow | null = null
+let watchdogRunner: WatchdogRunner | null = null
+let tray: StackOwlTray | null = null
+let isQuitting = false
+let pendingOpenIncident: string | null | undefined = undefined
 
 function loadDevEnv(): void {
   // A .env file is a dev convenience for non-secret settings (LLM_PROVIDER, LLM_MODEL_ID).
@@ -59,6 +65,12 @@ function startAgent(): { service: AgentService | null; info: AgentInfo } {
       ),
       investigations: new JsonInvestigationStore(join(app.getPath('userData'), 'investigations')),
       onActivity: (entry) => mainWindow?.webContents.send(Channels.activityEvent, entry),
+      onWatchdogConfigChanged: (watchdogConfig) => {
+        watchdogRunner?.configure(watchdogConfig)
+        if (watchdogRunner) {
+          tray?.update(watchdogRunner.status(), watchdogConfig)
+        }
+      },
       clock: systemClock,
       logger,
       onEvent: (params) => mainWindow?.webContents.send(Channels.runEvent, params)
@@ -72,6 +84,25 @@ function startAgent(): { service: AgentService | null; info: AgentInfo } {
       error: error instanceof Error ? error.message : String(error)
     })
     return { service: null, info: { version, configError: message } }
+  }
+}
+
+function focusOrCreateWindow(): void {
+  if (!mainWindow) {
+    createWindow()
+    return
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  mainWindow.focus()
+}
+
+function openIncidentInWindow(issueId: string | null): void {
+  focusOrCreateWindow()
+  if (mainWindow && !mainWindow.webContents.isLoading()) {
+    mainWindow.webContents.send(Channels.openIncidentEvent, issueId)
+  } else {
+    pendingOpenIncident = issueId
   }
 }
 
@@ -96,6 +127,19 @@ function createWindow(): void {
     }
   })
   mainWindow.on('ready-to-show', () => mainWindow?.show())
+  mainWindow.webContents.on('did-finish-load', () => {
+    if (pendingOpenIncident !== undefined) {
+      const target = pendingOpenIncident
+      pendingOpenIncident = undefined
+      mainWindow?.webContents.send(Channels.openIncidentEvent, target)
+    }
+  })
+  mainWindow.on('close', (event) => {
+    if (!isQuitting && watchdogRunner?.currentConfig().keepInTray) {
+      event.preventDefault()
+      mainWindow?.hide()
+    }
+  })
   mainWindow.on('closed', () => (mainWindow = null))
 
   if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
@@ -134,16 +178,69 @@ app.whenReady().then(() => {
   loadDevEnv()
 
   const { service, info } = startAgent()
-  registerIpc(createHandlers(service, info, { savePostmortem: savePostmortemToDisk }))
+  if (service) {
+    watchdogRunner = new WatchdogRunner({
+      pollIncidents: () => service.listIncidents({ statsPeriod: '1h', sort: 'date', limit: 25 }),
+      clock: systemClock,
+      logger,
+      onStatus: (status) => {
+        mainWindow?.webContents.send(Channels.watchdogEvent, status)
+        if (process.platform === 'darwin') {
+          app.dock?.setBadge(status.unreadCount > 0 ? String(status.unreadCount) : '')
+        }
+        if (watchdogRunner) {
+          tray?.update(status, watchdogRunner.currentConfig())
+        }
+      },
+      onNotify: (alerts) => {
+        showWatchdogNotification(alerts, (issueId) => openIncidentInWindow(issueId))
+      }
+    })
+    tray = new StackOwlTray(icon, {
+      onOpenApp: () => focusOrCreateWindow(),
+      onOpenIncidents: (issueId) => openIncidentInWindow(issueId),
+      onCheckNow: () => void watchdogRunner?.checkNow(),
+      onToggleWatchdog: () => {
+        if (!watchdogRunner) return
+        const current = watchdogRunner.currentConfig()
+        void service.setWatchdogConfig({ ...current, enabled: !current.enabled })
+      },
+      onMarkRead: () => void watchdogRunner?.markRead(),
+      onQuit: () => {
+        isQuitting = true
+        app.quit()
+      }
+    })
+    tray.init()
+    void service.getWatchdogConfig().then((cfg) => {
+      watchdogRunner?.configure(cfg)
+      if (watchdogRunner) tray?.update(watchdogRunner.status(), cfg)
+    })
+  }
+
+  registerIpc(
+    createHandlers(service, info, {
+      savePostmortem: savePostmortemToDisk,
+      ...(watchdogRunner ? { watchdog: watchdogRunner } : {})
+    })
+  )
   // Quitting stops every run, so a write waiting for approval never executes.
-  app.on('before-quit', () => service?.cancelAll())
+  app.on('before-quit', () => {
+    isQuitting = true
+    service?.cancelAll()
+    watchdogRunner?.dispose()
+    tray?.dispose()
+  })
 
   app.on('browser-window-created', (_, window) => optimizer.watchWindowShortcuts(window))
   createWindow()
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+    focusOrCreateWindow()
   })
 })
 
-// Quit when the last window closes, on every platform, until a tray mode exists.
-app.on('window-all-closed', () => app.quit())
+app.on('window-all-closed', () => {
+  if (!watchdogRunner?.currentConfig().keepInTray) {
+    app.quit()
+  }
+})

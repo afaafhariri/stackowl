@@ -170,7 +170,7 @@ export function AgentLogs({
               }`}
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-mono-sm text-on-surface-variant">activity.jsonl</span>
+                <span className="text-label-sm text-on-surface-variant">Activity log</span>
                 <Badge tone="info" live>
                   Live stream
                 </Badge>
@@ -259,7 +259,7 @@ export function AgentLogs({
               <span className="text-mono-sm text-on-surface-variant tabular-nums">
                 {selectedInvestigation
                   ? `RUN · ${selectedInvestigation.sentryIssue ?? selectedInvestigation.id}`
-                  : 'LOCAL AUDIT STREAM · activity.jsonl'}
+                  : 'LOCAL AUDIT STREAM'}
               </span>
               <h2 className="text-headline-md text-on-surface">
                 {selectedInvestigation ? selectedInvestigation.title : 'Triage execution log'}
@@ -267,7 +267,7 @@ export function AgentLogs({
               <p className="text-body-md text-on-surface-variant">
                 {selectedInvestigation
                   ? `Model: ${selectedInvestigation.model}${selectedInvestigation.repo ? ` · Repo: ${selectedInvestigation.repo}` : ''}`
-                  : 'Append-only audit trail persisted on disk with secrets redacted before storage.'}
+                  : 'Local audit trail with secrets automatically redacted.'}
               </p>
             </div>
 
@@ -307,18 +307,13 @@ export function AgentLogs({
           </div>
 
           {selectedInvestigation ? (
-            <CodeBlock
-              code={logText}
-              filename={`investigations/${selectedInvestigation.id}.json`}
-              language="yaml"
-              wrap
-            />
+            <CodeBlock code={logText} filename="Investigation summary" language="yaml" wrap />
           ) : (
             <div className="aui-card overflow-hidden">
               <div className="flex items-center justify-between border-b border-outline-variant bg-surface-container/60 px-4 py-2">
-                <span className="inline-flex items-center gap-1.5 text-mono-sm text-on-surface">
+                <span className="inline-flex items-center gap-1.5 text-label-md text-on-surface">
                   <Terminal className="size-3.5 text-info" aria-hidden />
-                  <span>userData/activity.jsonl</span>
+                  <span>Execution timeline</span>
                 </span>
                 <span className="text-label-sm text-on-surface-variant tabular-nums">
                   {filteredActivity.length} events

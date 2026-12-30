@@ -3,7 +3,8 @@ import {
   Channels,
   type ActivityEntry,
   type AgentApi,
-  type RunEventParams
+  type RunEventParams,
+  type WatchdogStatus
 } from '../shared/ipc-contract'
 
 // The renderer gets exactly one global, `window.agent`. Nothing else from Node or Electron.
@@ -23,6 +24,12 @@ const agent: AgentApi = {
   setSentryConfig: (config) => ipcRenderer.invoke(Channels.setSentryConfig, config),
   setGithubAllowedWriteRepos: (repos) =>
     ipcRenderer.invoke(Channels.setGithubAllowedWriteRepos, { repos }),
+  setPlaybooks: (playbooks) => ipcRenderer.invoke(Channels.setPlaybooks, { playbooks }),
+  setWatchdogConfig: (config) => ipcRenderer.invoke(Channels.setWatchdogConfig, config),
+  watchdogStatus: () => ipcRenderer.invoke(Channels.watchdogStatus),
+  checkWatchdogNow: () => ipcRenderer.invoke(Channels.checkWatchdogNow),
+  markWatchdogRead: (issueId) =>
+    ipcRenderer.invoke(Channels.markWatchdogRead, issueId ? { issueId } : undefined),
   listIncidents: (options) => ipcRenderer.invoke(Channels.listIncidents, options),
   listInvestigations: (limit) =>
     ipcRenderer.invoke(Channels.listInvestigations, limit === undefined ? undefined : { limit }),
@@ -45,6 +52,16 @@ const agent: AgentApi = {
     const handler = (_event: IpcRendererEvent, entry: ActivityEntry): void => listener(entry)
     ipcRenderer.on(Channels.activityEvent, handler)
     return () => ipcRenderer.removeListener(Channels.activityEvent, handler)
+  },
+  onWatchdogStatus: (listener) => {
+    const handler = (_event: IpcRendererEvent, status: WatchdogStatus): void => listener(status)
+    ipcRenderer.on(Channels.watchdogEvent, handler)
+    return () => ipcRenderer.removeListener(Channels.watchdogEvent, handler)
+  },
+  onOpenIncident: (listener) => {
+    const handler = (_event: IpcRendererEvent, issueId: string | null): void => listener(issueId)
+    ipcRenderer.on(Channels.openIncidentEvent, handler)
+    return () => ipcRenderer.removeListener(Channels.openIncidentEvent, handler)
   }
 }
 

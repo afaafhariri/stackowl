@@ -15,7 +15,10 @@ import type {
   RunEventParams,
   SecretName,
   SentryConfig,
-  Settings
+  Settings,
+  TriagePlaybook,
+  WatchdogConfig,
+  WatchdogStatus
 } from '../core/service'
 
 export type {
@@ -43,7 +46,13 @@ export type {
   SentryStatsPeriod,
   Settings,
   ToolInfo,
-  UsageToday
+  TriagePlaybook,
+  UsageToday,
+  WatchdogAlert,
+  WatchdogAlertReason,
+  WatchdogConfig,
+  WatchdogRunState,
+  WatchdogStatus
 } from '../core/service'
 
 export type PostmortemExportMode = 'save' | 'markdown'
@@ -68,6 +77,11 @@ export const Channels = {
   setPiiMasking: 'agent:set-pii-masking',
   setSentryConfig: 'agent:set-sentry-config',
   setGithubAllowedWriteRepos: 'agent:set-github-allowed-write-repos',
+  setPlaybooks: 'agent:set-playbooks',
+  setWatchdogConfig: 'agent:set-watchdog-config',
+  watchdogStatus: 'agent:watchdog-status',
+  checkWatchdogNow: 'agent:check-watchdog-now',
+  markWatchdogRead: 'agent:mark-watchdog-read',
   listIncidents: 'agent:list-incidents',
   listInvestigations: 'agent:list-investigations',
   getInvestigation: 'agent:get-investigation',
@@ -79,7 +93,11 @@ export const Channels = {
   /** main → renderer */
   runEvent: 'agent:run-event',
   /** main → renderer: a new activity entry */
-  activityEvent: 'agent:activity-event'
+  activityEvent: 'agent:activity-event',
+  /** main → renderer: watchdog status / unread alert update */
+  watchdogEvent: 'agent:watchdog-event',
+  /** main → renderer: open Triage queue (optionally focused on an issue ID) */
+  openIncidentEvent: 'agent:open-incident-event'
 } as const
 
 /** Errors cross IPC as data, so the user-facing message survives. */
@@ -113,6 +131,16 @@ export interface AgentApi {
   setSentryConfig(config: SentryConfig): Promise<Result<null>>
   /** Saves the optional allowlist of `owner/name` repos GitHub write tools may target. */
   setGithubAllowedWriteRepos(repos: string[]): Promise<Result<null>>
+  /** Saves reusable local triage playbooks. */
+  setPlaybooks(playbooks: TriagePlaybook[]): Promise<Result<null>>
+  /** Saves background Sentry watchdog & notification settings. */
+  setWatchdogConfig(config: WatchdogConfig): Promise<Result<null>>
+  /** Current background watchdog status and unread alerts. */
+  watchdogStatus(): Promise<Result<WatchdogStatus>>
+  /** Runs an immediate read-only Sentry watchdog poll and returns the updated status. */
+  checkWatchdogNow(): Promise<Result<WatchdogStatus>>
+  /** Marks all (or a specific) watchdog alerts as read. */
+  markWatchdogRead(issueId?: string): Promise<Result<WatchdogStatus>>
   /** Active Sentry incidents for the Incidents Queue (or offline demo issues in mock mode). */
   listIncidents(options?: IncidentListQuery): Promise<Result<IncidentList>>
   /** Saved investigations, newest first. */
@@ -136,4 +164,8 @@ export interface AgentApi {
   onRunEvent(listener: (params: RunEventParams) => void): () => void
   /** New activity entries as they're recorded. Returns an unsubscribe function. */
   onActivity(listener: (entry: ActivityEntry) => void): () => void
+  /** Watchdog status updates pushed from main. Returns an unsubscribe function. */
+  onWatchdogStatus?(listener: (status: WatchdogStatus) => void): () => void
+  /** Requests from tray/notification clicks to open an incident in Triage queue. */
+  onOpenIncident?(listener: (issueId: string | null) => void): () => void
 }

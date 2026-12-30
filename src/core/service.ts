@@ -77,10 +77,32 @@ import {
   type PreferenceStore,
   type SecretStore
 } from './ports'
+import {
+  PLAYBOOKS_KEY,
+  readPlaybooks,
+  serializePlaybooks,
+  validatePlaybooks,
+  type TriagePlaybook
+} from './playbooks'
+import {
+  WATCHDOG_CONFIG_KEY,
+  readWatchdogConfig,
+  serializeWatchdogConfig,
+  validateWatchdogConfig,
+  type WatchdogConfig
+} from './watchdog'
 import { ApprovalPolicy, TaskSafety, type ToolEffect, type ToolRegistry } from './tools'
 
 export type { ApprovalScope, Decision, InvestigationSummary } from './ports'
 export type { PostmortemDocument, RestoredMessage, RestoredToolCall } from './incident/postmortem'
+export type { TriagePlaybook } from './playbooks'
+export type {
+  WatchdogAlert,
+  WatchdogAlertReason,
+  WatchdogConfig,
+  WatchdogRunState,
+  WatchdogStatus
+} from './watchdog'
 
 export interface InvestigationDetail extends InvestigationSummary {
   messages: RestoredMessage[]
@@ -177,6 +199,10 @@ export interface Settings {
   usage: UsageToday
   /** Whether emails and IP addresses are masked in addition to always-on secret redaction. */
   piiMasking: boolean
+  /** Reusable local triage playbooks / runbooks. */
+  playbooks: TriagePlaybook[]
+  /** Background Sentry watchdog & notification configuration. */
+  watchdog: WatchdogConfig
 }
 
 export type SecretName = 'gemini_api_key' | 'github_token' | 'sentry_token'
@@ -235,6 +261,8 @@ export interface ServiceDeps {
   investigations?: InvestigationStore
   /** Told about each new activity entry, e.g. to update the window. */
   onActivity?: (entry: ActivityEntry) => void
+  /** Told whenever watchdog settings change so the host can reschedule polling/tray. */
+  onWatchdogConfigChanged?: (config: WatchdogConfig) => void
   /** Tests can replace the network for model lists; normally it's the guarded fetch. */
   modelListFetch?: (provider: 'gemini') => typeof fetch
   /** Tests can replace the Sentry client used by `listIncidents`. */
@@ -562,6 +590,10 @@ export class AgentService {
     const config = await this.modelConfig()
     const sentry = await readSentryConfig(this.preferences)
     const githubAllowedWriteRepos = await readAllowedWriteRepos(this.preferences)
+    const [playbooks, watchdog] = await Promise.all([
+      readPlaybooks(this.preferences),
+      readWatchdogConfig(this.preferences)
+    ])
     return {
       llmProvider: config.provider,
       llmModelId: config.provider === 'mock' ? null : (config.modelId ?? null),
@@ -581,8 +613,48 @@ export class AgentService {
         networkHosts: name.startsWith('sentry_') ? [sentry.host] : [...networkHosts]
       })),
       usage: await this.usage.today(),
-      piiMasking: await this.piiMasking()
+      piiMasking: await this.piiMasking(),
+      playbooks,
+      watchdog
     }
+  }
+
+  /** Saves custom/edited triage playbooks after validation. */
+  async setPlaybooks(playbooks: TriagePlaybook[]): Promise<void> {
+    const parsed = validatePlaybooks(playbooks)
+    if (!parsed.ok) throw new ServiceError('invalid_input', parsed.message)
+    await this.preferences.set(PLAYBOOKS_KEY, serializePlaybooks(parsed.value))
+    this.deps.logger.info('playbooks updated', { count: parsed.value.length })
+    this.record(
+      'neutral',
+      'Updated triage playbooks',
+      `${parsed.value.length} ${parsed.value.length === 1 ? 'playbook' : 'playbooks'}`
+    )
+  }
+
+  /** Reads the current Sentry watchdog configuration. */
+  getWatchdogConfig(): Promise<WatchdogConfig> {
+    return readWatchdogConfig(this.preferences)
+  }
+
+  /** Saves Sentry watchdog configuration and notifies the host scheduler. */
+  async setWatchdogConfig(config: WatchdogConfig): Promise<void> {
+    const parsed = validateWatchdogConfig(config)
+    if (!parsed.ok) throw new ServiceError('invalid_input', parsed.message)
+    await this.preferences.set(WATCHDOG_CONFIG_KEY, serializeWatchdogConfig(parsed.value))
+    this.deps.logger.info('watchdog config changed', {
+      enabled: parsed.value.enabled,
+      intervalMinutes: parsed.value.intervalMinutes,
+      keepInTray: parsed.value.keepInTray
+    })
+    this.record(
+      'neutral',
+      parsed.value.enabled ? 'Enabled Sentry watchdog' : 'Paused Sentry watchdog',
+      parsed.value.enabled
+        ? `Every ${parsed.value.intervalMinutes}m · Spike ≥ ${parsed.value.spikeThreshold}`
+        : undefined
+    )
+    this.deps.onWatchdogConfigChanged?.(parsed.value)
   }
 
   /** Saves non-secret Sentry settings (`org`, `project`, `host`) after strict validation. */

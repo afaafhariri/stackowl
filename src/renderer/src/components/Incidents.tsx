@@ -1,5 +1,7 @@
 import {
   ArrowRight,
+  Bell,
+  BookOpen,
   Check,
   Clock,
   Code2,
@@ -16,15 +18,18 @@ import {
   Users
 } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { applyPlaybookToIncident } from '../../../core/playbooks'
 import type {
   AgentApi,
   IncidentSummary,
   InvestigationSummary,
   SentrySort,
-  SentryStatsPeriod
+  SentryStatsPeriod,
+  TriagePlaybook
 } from '../../../shared/ipc-contract'
 import { buildInvestigatePrompt, formatRelativeAge, useIncidents } from '../state/useIncidents'
 import { useResizablePane } from '../state/useResizablePane'
+import type { WatchdogState } from '../state/useWatchdog'
 import { SegmentedTabs, SelectField } from './Controls'
 import { ResizeHandle } from './ResizeHandle'
 import { Badge, type BadgeTone } from './ui/badge'
@@ -89,6 +94,10 @@ export function Incidents({
   busy,
   disabled,
   investigations = [],
+  playbooks = [],
+  watchdog,
+  selectedIssueId,
+  onSelectIssue,
   onInvestigate,
   onSelectInvestigation,
   onOpenSettings
@@ -97,6 +106,10 @@ export function Incidents({
   busy: boolean
   disabled: boolean
   investigations?: InvestigationSummary[]
+  playbooks?: TriagePlaybook[]
+  watchdog?: WatchdogState
+  selectedIssueId?: string | null
+  onSelectIssue?: (id: string | null) => void
   onInvestigate: (prompt: string) => void
   onSelectInvestigation?: (id: string) => void
   onOpenSettings: () => void
@@ -106,9 +119,15 @@ export function Incidents({
 
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<SeverityFilter>('all')
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [internalSelectedId, setInternalSelectedId] = useState<string | null>(null)
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('details')
+  const [selectedPlaybookId, setSelectedPlaybookId] = useState<string>('default')
   const [copiedPrompt, setCopiedPrompt] = useState(false)
+  const selectedId = selectedIssueId !== undefined ? selectedIssueId : internalSelectedId
+  const setSelectedId = (id: string | null): void => {
+    setInternalSelectedId(id)
+    onSelectIssue?.(id)
+  }
   const queuePane = useResizablePane({
     storageKey: 'stackowl:pane:incidents-queue',
     defaultWidth: 420,
@@ -159,10 +178,22 @@ export function Incidents({
     )
   }, [investigations, selectedIssue])
 
+  const activePlaybook =
+    selectedPlaybookId === 'default'
+      ? null
+      : (playbooks.find((pb) => pb.id === selectedPlaybookId) ?? null)
+
   const selectedPrompt =
     selectedIssue && data?.status === 'ok'
-      ? buildInvestigatePrompt(selectedIssue, data.org, data.project)
+      ? activePlaybook
+        ? applyPlaybookToIncident(activePlaybook, selectedIssue, data.org, data.project)
+        : buildInvestigatePrompt(selectedIssue, data.org, data.project)
       : ''
+
+  const unreadAlerts = useMemo(
+    () => (watchdog?.status.alerts ?? []).filter((a) => !a.read),
+    [watchdog]
+  )
 
   const handleCopyPrompt = (): void => {
     if (!selectedPrompt) return
@@ -204,6 +235,46 @@ export function Incidents({
           </div>
           <p className="text-body-sm text-on-surface-variant">{subtitle}</p>
         </header>
+
+        {unreadAlerts.length > 0 && watchdog && (
+          <div
+            role="status"
+            className="flex flex-col gap-2 rounded-[10px] border border-error/25 bg-error-container/45 p-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-label-sm font-medium text-on-error-container">
+                <Bell className="size-3.5 text-error" aria-hidden />
+                <span>
+                  {unreadAlerts.length} new watchdog{' '}
+                  {unreadAlerts.length === 1 ? 'alert' : 'alerts'}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => void watchdog.markRead()}
+                className="text-label-sm font-medium text-on-error-container underline-offset-2 hover:underline"
+              >
+                Mark read
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {unreadAlerts.slice(0, 4).map((alert) => (
+                <button
+                  key={alert.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedId(alert.issueId)
+                    void watchdog.markRead(alert.issueId)
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-[6px] border border-outline-variant bg-surface-lowest px-2 py-1 text-left text-mono-sm text-on-surface transition-colors hover:bg-surface-container"
+                >
+                  <span className="font-medium">{alert.shortId ?? `#${alert.issueId}`}</span>
+                  <span className="text-label-sm text-error uppercase">{alert.reason}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Search + Window/Sort Controls */}
         <div className="flex flex-col gap-3">
@@ -628,6 +699,27 @@ export function Incidents({
                 recent GitHub commits, summarize the root cause, and wait for your explicit approval
                 before posting comments or updating issues.
               </p>
+              {playbooks.length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-outline-variant bg-surface-low px-3 py-2">
+                  <span className="inline-flex items-center gap-1.5 text-label-sm font-medium text-on-surface">
+                    <BookOpen className="size-3.5 text-purple" aria-hidden />
+                    <span>Playbook</span>
+                  </span>
+                  <SelectField
+                    size="sm"
+                    aria-label="Triage playbook"
+                    value={activePlaybook ? activePlaybook.id : 'default'}
+                    onChange={(e) => setSelectedPlaybookId(e.target.value)}
+                  >
+                    <option value="default">Standard incident triage</option>
+                    {playbooks.map((pb) => (
+                      <option key={pb.id} value={pb.id}>
+                        {pb.name} ({pb.tag})
+                      </option>
+                    ))}
+                  </SelectField>
+                </div>
+              )}
               <footer className="flex flex-wrap items-center justify-end gap-2 border-t border-outline-variant pt-3">
                 <button type="button" onClick={handleCopyPrompt} className="btn-secondary">
                   {copiedPrompt ? (

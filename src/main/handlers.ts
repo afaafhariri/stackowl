@@ -4,11 +4,13 @@
  */
 import { z } from 'zod'
 import { ServiceError, type AgentService, type PostmortemDocument } from '../core/service'
+import { initialWatchdogStatus } from '../core/watchdog'
 import {
   Channels,
   type AgentInfo,
   type PostmortemExportResult,
-  type Result
+  type Result,
+  type WatchdogStatus
 } from '../shared/ipc-contract'
 
 const Id = z.string().min(1).max(128)
@@ -57,6 +59,43 @@ const schemas = {
       repos: z.array(z.string().max(150)).max(50)
     })
     .strict(),
+  [Channels.setPlaybooks]: z
+    .object({
+      playbooks: z
+        .array(
+          z
+            .object({
+              id: z.string().min(1).max(64),
+              name: z.string().min(1).max(80),
+              description: z.string().max(200),
+              prompt: z.string().min(1).max(4000),
+              tag: z.string().max(24),
+              builtIn: z.boolean().optional()
+            })
+            .strict()
+        )
+        .max(30)
+    })
+    .strict(),
+  [Channels.setWatchdogConfig]: z
+    .object({
+      enabled: z.boolean(),
+      intervalMinutes: z.number().int().min(1).max(60),
+      notifyOnFatal: z.boolean(),
+      notifyOnSpike: z.boolean(),
+      spikeThreshold: z.number().int().min(10).max(1_000_000),
+      quietHoursEnabled: z.boolean(),
+      quietHoursStart: z.number().int().min(0).max(23),
+      quietHoursEnd: z.number().int().min(0).max(23),
+      keepInTray: z.boolean()
+    })
+    .strict(),
+  [Channels.watchdogStatus]: z.undefined(),
+  [Channels.checkWatchdogNow]: z.undefined(),
+  [Channels.markWatchdogRead]: z
+    .object({ issueId: z.string().min(1).max(128).optional() })
+    .strict()
+    .optional(),
   [Channels.listIncidents]: z
     .object({
       query: z.string().max(200).optional(),
@@ -82,9 +121,17 @@ const schemas = {
 
 export type Handler = (payload: unknown) => Promise<Result<unknown>>
 
+export interface WatchdogController {
+  status(): WatchdogStatus
+  checkNow(): Promise<WatchdogStatus>
+  markRead(issueId?: string): WatchdogStatus
+}
+
 export interface HandlerOptions {
   /** Optional host hook to show a Save dialog and write the postmortem `.md` file to disk. */
   savePostmortem?: (doc: PostmortemDocument) => Promise<{ saved: boolean; filePath?: string }>
+  /** Optional background Sentry watchdog controller hosted by the main process. */
+  watchdog?: WatchdogController
 }
 
 export function createHandlers(
@@ -152,6 +199,21 @@ export function createHandlers(
     [Channels.setGithubAllowedWriteRepos]: handle(
       schemas[Channels.setGithubAllowedWriteRepos],
       ({ repos }, s) => s.setGithubAllowedWriteRepos(repos)
+    ),
+    [Channels.setPlaybooks]: handle(schemas[Channels.setPlaybooks], ({ playbooks }, s) =>
+      s.setPlaybooks(playbooks)
+    ),
+    [Channels.setWatchdogConfig]: handle(schemas[Channels.setWatchdogConfig], (config, s) =>
+      s.setWatchdogConfig(config)
+    ),
+    [Channels.watchdogStatus]: handle(schemas[Channels.watchdogStatus], () =>
+      options.watchdog ? options.watchdog.status() : initialWatchdogStatus(false)
+    ),
+    [Channels.checkWatchdogNow]: handle(schemas[Channels.checkWatchdogNow], async () =>
+      options.watchdog ? options.watchdog.checkNow() : initialWatchdogStatus(false)
+    ),
+    [Channels.markWatchdogRead]: handle(schemas[Channels.markWatchdogRead], (input) =>
+      options.watchdog ? options.watchdog.markRead(input?.issueId) : initialWatchdogStatus(false)
     ),
     [Channels.listIncidents]: handle(schemas[Channels.listIncidents], (options, s) =>
       s.listIncidents(options)
