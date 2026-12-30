@@ -243,7 +243,7 @@ const INCIDENT_KEYWORDS = new Set([
 
 function isIncidentTriagePrompt(text: string): boolean {
   const tokens = tokenize(text)
-  if (tokens.includes('slack')) return false
+  if (tokens.includes('slack') || tokens.includes('linear')) return false
   return tokens.some((token) => INCIDENT_KEYWORDS.has(token))
 }
 
@@ -516,6 +516,50 @@ function pickTool(
   const has = (...options: string[]): boolean => tokens.some((t) => options.includes(t))
   const follows = (first: string, ...next: string[]): boolean =>
     tokens.some((t, i) => t === first && next.includes(tokens[i + 1] ?? ''))
+
+  if (has('linear')) {
+    const idMatch = text.match(/\b([A-Z][A-Z0-9]{1,10}-\d{1,6})\b/)
+    if (available.includes('linear_add_comment') && has('comment', 'reply', 'note') && idMatch) {
+      return {
+        name: 'linear_add_comment',
+        input: {
+          issue_id: idMatch[1],
+          body: `Triage update: correlated \`${DEMO_SENTRY_SHORT_ID}\` to commit \`${DEMO_CULPRIT_SHA.slice(0, 7)}\` (\`src/services/checkout/charge.ts:142\`). Rollback or null-guard recommended.`
+        }
+      }
+    }
+    if (available.includes('linear_create_issue') && has('create', 'open', 'file', 'new')) {
+      return {
+        name: 'linear_create_issue',
+        input: {
+          team_key: 'ENG',
+          priority: 1,
+          title: `[P1] ${DEMO_SENTRY_SHORT_ID}: Guard paymentIntent.metadata on 504 retry fallback`,
+          description: [
+            '## Summary',
+            `- **Sentry:** \`${DEMO_SENTRY_SHORT_ID}\` (1,482 events, 319 users affected)`,
+            `- **Culprit commit:** \`${DEMO_CULPRIT_SHA.slice(0, 7)}\``,
+            '',
+            '## Next Steps',
+            '1. Guard `paymentIntent?.metadata?.idempotencyKey` in `src/services/checkout/charge.ts`.',
+            '2. Add a 504 gateway timeout fallback unit test.'
+          ].join('\n')
+        }
+      }
+    }
+    if (available.includes('linear_list_teams') && has('team', 'teams')) {
+      return { name: 'linear_list_teams', input: {} }
+    }
+    if (available.includes('linear_search_issues')) {
+      return {
+        name: 'linear_search_issues',
+        input: {
+          ...(idMatch ? { query: idMatch[1] } : has('checkout') ? { query: 'checkout' } : {}),
+          limit: 10
+        }
+      }
+    }
+  }
 
   if (has('slack')) {
     const channelMatch = text.match(/#([a-z0-9][a-z0-9_-]{0,79})/i)

@@ -57,6 +57,10 @@ export class FakeAgent implements AgentApi {
   slackAllowedWriteChannels: string[] = []
   /** Next setSlackAllowedWriteChannels fails with this message, if set. */
   rejectSlackAllowedWriteChannels: string | null = null
+  /** Allowed Linear write team keys. */
+  linearAllowedWriteTeams: string[] = []
+  /** Next setLinearAllowedWriteTeams fails with this message, if set. */
+  rejectLinearAllowedWriteTeams: string | null = null
   /** Saved triage playbooks. */
   playbooks: TriagePlaybook[] = defaultPlaybooks()
   /** Saved watchdog configuration. */
@@ -136,6 +140,8 @@ export class FakeAgent implements AgentApi {
       sentryHost: this.sentry.host,
       slackTokenSet: this.secrets.has('slack_token'),
       slackAllowedWriteChannels: [...this.slackAllowedWriteChannels],
+      linearTokenSet: this.secrets.has('linear_token'),
+      linearAllowedWriteTeams: [...this.linearAllowedWriteTeams],
       usage: { ...this.usage },
       piiMasking: this.piiMasking,
       playbooks: this.playbooks.map((p) => ({ ...p })),
@@ -251,6 +257,16 @@ export class FakeAgent implements AgentApi {
       return Promise.resolve({ ok: false, error: { code: 'invalid_input', message } })
     }
     this.slackAllowedWriteChannels = channels.map((c) => c.trim()).filter(Boolean)
+    return ok(null)
+  }
+  setLinearAllowedWriteTeams(teams: string[]): Promise<Result<null>> {
+    this.calls.push(['setLinearAllowedWriteTeams', teams])
+    if (this.rejectLinearAllowedWriteTeams) {
+      const message = this.rejectLinearAllowedWriteTeams
+      this.rejectLinearAllowedWriteTeams = null
+      return Promise.resolve({ ok: false, error: { code: 'invalid_input', message } })
+    }
+    this.linearAllowedWriteTeams = teams.map((t) => t.trim().toUpperCase()).filter(Boolean)
     return ok(null)
   }
   setPlaybooks(playbooks: TriagePlaybook[]): Promise<Result<null>> {

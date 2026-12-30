@@ -51,6 +51,7 @@ const SECRET_PATTERNS: ReadonlyArray<PatternRule> = [
   { label: 'Google API key', pattern: /\bAIza[0-9A-Za-z_-]{35}\b/g },
   { label: 'AWS access key', pattern: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g },
   { label: 'Slack token', pattern: /\bxox[abprs]-[A-Za-z0-9-]{10,}/g },
+  { label: 'Linear API key', pattern: /\blin_api_[A-Za-z0-9]{20,}\b/g },
   {
     label: 'JWT',
     pattern: /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g

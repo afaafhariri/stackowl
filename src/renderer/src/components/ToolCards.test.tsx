@@ -186,6 +186,42 @@ describe('ApprovalCard domain previews', () => {
     expect(card.textContent).toContain('"channel": "#incidents"')
   })
 
+  it('renders Linear issue and comment previews with team key, priority, and Markdown body', () => {
+    const createTool: ToolView = {
+      id: 't4c',
+      name: 'linear_create_issue',
+      input: {
+        team_key: 'ENG',
+        priority: 1,
+        title: '[P1] Guard paymentIntent.metadata',
+        description: 'Correlated to **e4f9a21**.'
+      },
+      status: {
+        kind: 'awaiting',
+        description: 'Create a Linear ticket',
+        scopes: ['once'],
+        untrustedSources: ['sentry_get_issue_details']
+      }
+    }
+
+    render(
+      <ApprovalCard
+        tool={createTool}
+        description="Create a Linear ticket"
+        scopes={['once']}
+        untrustedSources={['sentry_get_issue_details']}
+        onAnswer={vi.fn()}
+      />
+    )
+
+    const card = screen.getByRole('group', { name: 'Approve linear_create_issue?' })
+    expect(card.textContent).toContain('ENG')
+    expect(card.textContent).toContain('Linear ticket')
+    expect(card.textContent).toContain('Urgent')
+    expect(card.textContent).toContain('[P1] Guard paymentIntent.metadata')
+    expect(screen.getByText('e4f9a21').tagName).toBe('STRONG')
+  })
+
   it('falls back to raw JSON without a preview toggle for generic tools', () => {
     const tool: ToolView = {
       id: 't5',

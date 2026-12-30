@@ -43,6 +43,12 @@ const SECRETS: Array<{
     label: 'Slack bot token',
     help: 'A Slack Bot User OAuth token (xoxb-...) with channels:read, channels:history, groups:read, groups:history, and chat:write. Only sent to slack.com.',
     isSet: (s) => s.slackTokenSet
+  },
+  {
+    name: 'linear_token',
+    label: 'Linear API key',
+    help: 'A personal Linear API key (lin_api_...) for searching duplicate issues and creating approval-gated incident tickets. Only sent to api.linear.app.',
+    isSet: (s) => s.linearTokenSet
   }
 ]
 
@@ -127,6 +133,12 @@ export function Settings({
               description="Control which channels StackOwl may post incident updates to after approval."
             >
               <SlackSection state={state} settings={settings} />
+            </Section>
+            <Section
+              title="Linear"
+              description="Control which Linear teams StackOwl may create or comment on issues in after approval."
+            >
+              <LinearSection state={state} settings={settings} />
             </Section>
             <Section
               title="Privacy & redaction"
@@ -743,6 +755,132 @@ function SlackWriteAllowlistForm({
         <div className="flex items-center justify-end gap-2 border-t border-outline-variant pt-3">
           <button type="submit" className="btn-primary" disabled={busy || unchanged}>
             Save Slack settings
+          </button>
+        </div>
+      </form>
+    </>
+  )
+}
+
+/** Optional Linear write team allowlist enforced deterministically before creating/commenting. */
+function LinearSection({
+  state,
+  settings
+}: {
+  state: SettingsState
+  settings: SettingsData
+}): React.JSX.Element {
+  const [message, setMessage] = useState<Message>(null)
+  return (
+    <div className="aui-card flex flex-col gap-3 p-4">
+      <LinearWriteAllowlistForm
+        key={settings.linearAllowedWriteTeams.join('\n')}
+        state={state}
+        settings={settings}
+        onMessage={setMessage}
+      />
+      {message && (
+        <p
+          role="status"
+          className={`text-label-sm ${message.error ? 'text-error' : 'text-success'}`}
+        >
+          {message.text}
+        </p>
+      )}
+    </div>
+  )
+}
+
+function LinearWriteAllowlistForm({
+  state,
+  settings,
+  onMessage
+}: {
+  state: SettingsState
+  settings: SettingsData
+  onMessage: (message: Message) => void
+}): React.JSX.Element {
+  const fieldId = useId()
+  const [text, setText] = useState(settings.linearAllowedWriteTeams.join('\n'))
+  const [busy, setBusy] = useState(false)
+
+  const parsed = parseRepoList(text).map((t) => t.toUpperCase())
+  const unchanged =
+    parsed.length === settings.linearAllowedWriteTeams.length &&
+    parsed.every((team, idx) => team === settings.linearAllowedWriteTeams[idx])
+
+  const restricted = settings.linearAllowedWriteTeams.length > 0
+  const statusLabel = restricted
+    ? `Restricted to ${settings.linearAllowedWriteTeams.length} ${
+        settings.linearAllowedWriteTeams.length === 1 ? 'team' : 'teams'
+      }`
+    : 'Any team (asks first)'
+
+  const save = async (): Promise<void> => {
+    setBusy(true)
+    const error = await state.setLinearAllowedWriteTeams(parsed)
+    setBusy(false)
+    onMessage(
+      error
+        ? { error: true, text: error }
+        : {
+            error: false,
+            text:
+              parsed.length > 0
+                ? 'Allowed Linear write teams saved.'
+                : 'Cleared allowlist — tickets may target any Linear team after approval.'
+          }
+    )
+  }
+
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-2 text-body-sm">
+        <span className="text-on-surface-variant">Write scope:</span>
+        <span className="text-mono-sm text-on-surface">{statusLabel}</span>
+        <Badge
+          tone={settings.linearTokenSet ? 'success' : 'neutral'}
+          icon={settings.linearTokenSet ? <Check className="size-3" aria-hidden /> : undefined}
+          className="ml-auto"
+        >
+          {settings.linearTokenSet ? 'Connected' : 'Not connected'}
+        </Badge>
+      </div>
+      <p className="text-body-sm text-on-surface-variant">
+        Optionally restrict <span className="font-mono text-on-surface">linear_create_issue</span>{' '}
+        and <span className="font-mono text-on-surface">linear_add_comment</span> to specific Linear
+        team keys (for example <span className="font-mono text-on-surface">ENG</span> or{' '}
+        <span className="font-mono text-on-surface">OPS</span>, one per line or comma-separated).
+        Leave blank to allow any team behind approval.
+      </p>
+      <form
+        className="flex flex-col gap-3"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (!busy && !unchanged) void save()
+        }}
+      >
+        <div className="flex flex-col gap-1">
+          <label htmlFor={fieldId} className="text-label-lg text-on-surface">
+            Allowed write teams
+          </label>
+          <textarea
+            id={fieldId}
+            rows={3}
+            value={text}
+            disabled={busy}
+            spellCheck={false}
+            placeholder={'ENG\nOPS'}
+            onChange={(e) => {
+              setText(e.target.value)
+              onMessage(null)
+            }}
+            className="input-field font-mono"
+          />
+        </div>
+        <div className="flex items-center justify-end gap-2 border-t border-outline-variant pt-3">
+          <button type="submit" className="btn-primary" disabled={busy || unchanged}>
+            Save Linear settings
           </button>
         </div>
       </form>

@@ -15,7 +15,13 @@ import {
 
 const Id = z.string().min(1).max(128)
 const InvestigationId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/)
-const SecretName = z.enum(['gemini_api_key', 'github_token', 'sentry_token', 'slack_token'])
+const SecretName = z.enum([
+  'gemini_api_key',
+  'github_token',
+  'sentry_token',
+  'slack_token',
+  'linear_token'
+])
 const ToolName = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/)
 const Decision = z.discriminatedUnion('approved', [
   z
@@ -62,6 +68,11 @@ const schemas = {
   [Channels.setSlackAllowedWriteChannels]: z
     .object({
       channels: z.array(z.string().max(100)).max(50)
+    })
+    .strict(),
+  [Channels.setLinearAllowedWriteTeams]: z
+    .object({
+      teams: z.array(z.string().max(24)).max(50)
     })
     .strict(),
   [Channels.setPlaybooks]: z
@@ -208,6 +219,10 @@ export function createHandlers(
     [Channels.setSlackAllowedWriteChannels]: handle(
       schemas[Channels.setSlackAllowedWriteChannels],
       ({ channels }, s) => s.setSlackAllowedWriteChannels(channels)
+    ),
+    [Channels.setLinearAllowedWriteTeams]: handle(
+      schemas[Channels.setLinearAllowedWriteTeams],
+      ({ teams }, s) => s.setLinearAllowedWriteTeams(teams)
     ),
     [Channels.setPlaybooks]: handle(schemas[Channels.setPlaybooks], ({ playbooks }, s) =>
       s.setPlaybooks(playbooks)

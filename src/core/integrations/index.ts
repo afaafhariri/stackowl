@@ -1,6 +1,7 @@
 import { incidentTools } from '../incident/correlate'
 import type { ToolRegistry } from '../tools'
 import { GitHubApi, githubTools } from './github'
+import { LinearApi, linearTools } from './linear'
 import { SentryApi, sentryTools } from './sentry'
 import { SlackApi, slackTools } from './slack'
 
@@ -12,6 +13,15 @@ export {
   readAllowedWriteRepos,
   validateAllowedWriteRepos
 } from './github'
+export {
+  LINEAR_ALLOWED_WRITE_TEAMS_KEY,
+  LINEAR_HOSTS,
+  LINEAR_TOKEN,
+  LinearApi,
+  isLinearTeamAllowed,
+  readAllowedLinearTeams,
+  validateAllowedLinearTeams
+} from './linear'
 export {
   DEFAULT_SENTRY_HOST,
   SENTRY_CONFIG_KEY,
@@ -37,12 +47,14 @@ export function registerTools(
   registry: ToolRegistry,
   github: GitHubApi = new GitHubApi(),
   sentry: SentryApi = new SentryApi(),
-  slack: SlackApi = new SlackApi()
+  slack: SlackApi = new SlackApi(),
+  linear: LinearApi = new LinearApi()
 ): ToolRegistry {
   return registry.register(
     ...githubTools(github),
     ...sentryTools(sentry),
     ...slackTools(slack),
+    ...linearTools(linear),
     ...incidentTools()
   )
 }

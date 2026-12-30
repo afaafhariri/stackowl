@@ -468,16 +468,11 @@ function formatError(error: unknown): JsonValue {
 export function slackTools(api: SlackApi = new SlackApi()): AgentTool[] {
   const listChannels = defineTool({
     name: 'slack_list_channels',
-    description:
-      'List Slack channels the StackOwl bot can access (for example #incidents or #deployments) to find where incident context lives.',
+    description: 'List accessible Slack channels.',
     effect: 'read',
     networkHosts: SLACK_HOSTS,
     inputSchema: z.object({
-      query: z
-        .string()
-        .max(100)
-        .optional()
-        .describe('Optional filter matched against channel name or topic.'),
+      query: z.string().max(100).optional(),
       limit: z.number().int().min(1).max(MAX_CHANNEL_LIMIT).default(20)
     }),
     execute: async (input, ctx) => {
@@ -505,22 +500,13 @@ export function slackTools(api: SlackApi = new SlackApi()): AgentTool[] {
 
   const readChannel = defineTool({
     name: 'slack_read_channel',
-    description:
-      'Read recent messages from a Slack channel (by #channel-name or channel ID) or an incident thread to gather deployment and on-call context.',
+    description: 'Read recent messages or thread replies from a Slack channel.',
     effect: 'read',
     networkHosts: SLACK_HOSTS,
     inputSchema: z.object({
-      channel: z
-        .string()
-        .min(1)
-        .max(100)
-        .describe('Channel name (e.g. "#incidents") or Slack channel ID (e.g. "C01234567").'),
+      channel: z.string().min(1).max(100),
       limit: z.number().int().min(1).max(MAX_MESSAGE_LIMIT).default(15),
-      thread_ts: z
-        .string()
-        .regex(SLACK_TS_RE, 'Expected a Slack message timestamp like 1764599295.000180')
-        .optional()
-        .describe('Optional thread timestamp to read replies in a specific incident thread.')
+      thread_ts: z.string().regex(SLACK_TS_RE).optional()
     }),
     execute: async (input, ctx) => {
       if (!isValidSlackChannelEntry(input.channel)) {
@@ -560,27 +546,14 @@ export function slackTools(api: SlackApi = new SlackApi()): AgentTool[] {
 
   const postMessage = defineTool({
     name: 'slack_post_message',
-    description:
-      'Post an incident status update, root-cause summary, or postmortem to a Slack channel or thread. Always asks the user for approval first.',
+    description: 'Post an incident update to a Slack channel or thread (asks approval first).',
     effect: 'write',
     trustedOutput: true,
     networkHosts: SLACK_HOSTS,
     inputSchema: z.object({
-      channel: z
-        .string()
-        .min(1)
-        .max(100)
-        .describe('Target Slack channel name (e.g. "#incidents") or channel ID.'),
-      text: z
-        .string()
-        .min(1)
-        .max(4000)
-        .describe('Redacted message body to post in Slack (Markdown/mrkdwn supported).'),
-      thread_ts: z
-        .string()
-        .regex(SLACK_TS_RE, 'Expected a Slack message timestamp like 1764599295.000180')
-        .optional()
-        .describe('Optional thread timestamp to reply inside an existing incident thread.')
+      channel: z.string().min(1).max(100),
+      text: z.string().min(1).max(4000),
+      thread_ts: z.string().regex(SLACK_TS_RE).optional()
     }),
     execute: async (input, ctx) => {
       if (!isValidSlackChannelEntry(input.channel)) {

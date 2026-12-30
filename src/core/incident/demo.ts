@@ -520,3 +520,124 @@ export function demoSlackPostMessage(channel: string, threadTs?: string): JsonVa
     permalink: `https://acme-shop.slack.com/archives/${channelId}/p${ts.replace('.', '')}`
   }
 }
+
+export const DEMO_LINEAR_TEAMS = [
+  {
+    id: 'team-eng-001',
+    key: 'ENG',
+    name: 'Checkout & Core Platform',
+    description: 'Checkout pipeline, payments, and API services'
+  },
+  {
+    id: 'team-ops-002',
+    key: 'OPS',
+    name: 'Site Reliability',
+    description: 'Production infrastructure, alerts, and incident follow-ups'
+  }
+] as const
+
+export const DEMO_LINEAR_ISSUES = [
+  {
+    id: 'lin-issue-412',
+    identifier: 'ENG-412',
+    title: 'Checkout payment retry drops metadata envelope on gateway 504',
+    state: 'In Progress',
+    priority: 1,
+    priority_label: 'Urgent',
+    team_key: 'ENG',
+    assignee: 'Maya Lin',
+    labels: ['incident', 'checkout'],
+    url: 'https://linear.app/acme-shop/issue/ENG-412',
+    updated_at: '2026-12-01T14:25:00Z',
+    description: `Correlated to Sentry ${DEMO_SENTRY_SHORT_ID} and commit ${DEMO_CULPRIT_SHA.slice(0, 7)}.`
+  },
+  {
+    id: 'lin-issue-398',
+    identifier: 'ENG-398',
+    title: 'Add regression suite for payment gateway 504 fallback envelopes',
+    state: 'Backlog',
+    priority: 3,
+    priority_label: 'Medium',
+    team_key: 'ENG',
+    assignee: 'Alex Chen',
+    labels: ['testing', 'checkout'],
+    url: 'https://linear.app/acme-shop/issue/ENG-398',
+    updated_at: '2026-11-30T18:10:00Z',
+    description: 'Ensure fallbackTimeoutResponse always preserves idempotencyKey metadata.'
+  },
+  {
+    id: 'lin-issue-119',
+    identifier: 'OPS-119',
+    title: 'Canary smoke tests fail intermittently on payment sandbox timeouts',
+    state: 'Todo',
+    priority: 2,
+    priority_label: 'High',
+    team_key: 'OPS',
+    assignee: null,
+    labels: ['ci', 'canary'],
+    url: 'https://linear.app/acme-shop/issue/OPS-119',
+    updated_at: '2026-12-01T14:06:00Z',
+    description: 'Observed during workflow run #614 after checkout-api deploy.'
+  }
+] as const
+
+export function demoLinearListTeams(): JsonValue {
+  return {
+    demo: true,
+    total: DEMO_LINEAR_TEAMS.length,
+    teams: DEMO_LINEAR_TEAMS.map((t) => ({ ...t }))
+  }
+}
+
+export function demoLinearSearchIssues(query?: string, teamKey?: string, limit = 10): JsonValue {
+  const q = query?.trim().toLowerCase() ?? ''
+  const team = teamKey?.trim().toUpperCase() ?? ''
+  const matched = DEMO_LINEAR_ISSUES.filter((issue) => {
+    if (team && issue.team_key !== team) return false
+    if (!q) return true
+    return (
+      issue.identifier.toLowerCase().includes(q) ||
+      issue.title.toLowerCase().includes(q) ||
+      issue.description.toLowerCase().includes(q) ||
+      issue.labels.some((l) => l.toLowerCase().includes(q))
+    )
+  })
+    .slice(0, limit)
+    .map((issue) => ({ ...issue, labels: [...issue.labels] }))
+
+  return {
+    demo: true,
+    total: matched.length,
+    issues: matched
+  }
+}
+
+export function demoLinearCreateIssue(teamKey: string, title: string): JsonValue {
+  const normalizedKey = teamKey.trim().toUpperCase() || 'ENG'
+  const identifier = `${normalizedKey}-419`
+  return {
+    status: 'created',
+    demo: true,
+    id: 'lin-issue-419',
+    identifier,
+    team_key: normalizedKey,
+    title,
+    url: `https://linear.app/acme-shop/issue/${identifier}`
+  }
+}
+
+export function demoLinearAddComment(issueRef: string): JsonValue {
+  const normalized = issueRef.trim().toUpperCase()
+  const matched =
+    DEMO_LINEAR_ISSUES.find(
+      (i) => i.identifier.toUpperCase() === normalized || i.id === issueRef.trim()
+    ) ?? DEMO_LINEAR_ISSUES[0]
+  return {
+    status: 'commented',
+    demo: true,
+    issue_identifier: matched.identifier,
+    team_key: matched.team_key,
+    comment_id: 'lin-comment-901',
+    url: `${matched.url}#comment-901`
+  }
+}

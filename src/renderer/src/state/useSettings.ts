@@ -31,6 +31,8 @@ export interface SettingsState {
   setGithubAllowedWriteRepos(repos: string[]): Promise<string | null>
   /** Saves the optional allowlist of Slack channels (`#name` or ID) write tools may target. */
   setSlackAllowedWriteChannels(channels: string[]): Promise<string | null>
+  /** Saves the optional allowlist of Linear team keys (e.g. `ENG`, `OPS`) write tools may target. */
+  setLinearAllowedWriteTeams(teams: string[]): Promise<string | null>
   /** Saves reusable local triage playbooks. */
   setPlaybooks(playbooks: TriagePlaybook[]): Promise<string | null>
   /** Saves background Sentry watchdog settings. */
@@ -134,6 +136,15 @@ export function useSettings(agent: AgentApi): SettingsState {
     [agent, refresh]
   )
 
+  const setLinearAllowedWriteTeams = useCallback(
+    async (teams: string[]): Promise<string | null> => {
+      const result = await agent.setLinearAllowedWriteTeams(teams)
+      await refresh()
+      return result.ok ? null : result.error.message
+    },
+    [agent, refresh]
+  )
+
   const setPlaybooks = useCallback(
     async (playbooks: TriagePlaybook[]): Promise<string | null> => {
       const result = await agent.setPlaybooks(playbooks)
@@ -181,6 +192,7 @@ export function useSettings(agent: AgentApi): SettingsState {
     setSentryConfig,
     setGithubAllowedWriteRepos,
     setSlackAllowedWriteChannels,
+    setLinearAllowedWriteTeams,
     setPlaybooks,
     setWatchdogConfig,
     setModel,

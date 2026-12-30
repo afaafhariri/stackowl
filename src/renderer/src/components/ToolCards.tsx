@@ -6,6 +6,7 @@ import {
   EyeOff,
   GitBranch,
   Hash,
+  Layers,
   LoaderCircle,
   MessageSquare,
   ShieldAlert,
@@ -159,7 +160,27 @@ interface SlackPostDraft {
   threadTs?: string
 }
 
-type DomainPreview = GitHubIssueDraft | GitHubCommentDraft | SentryUpdateDraft | SlackPostDraft
+interface LinearIssueDraft {
+  kind: 'linear_create_issue'
+  teamKey: string
+  title: string
+  description?: string
+  priority?: number
+}
+
+interface LinearCommentDraft {
+  kind: 'linear_add_comment'
+  issueId: string
+  body: string
+}
+
+type DomainPreview =
+  | GitHubIssueDraft
+  | GitHubCommentDraft
+  | SentryUpdateDraft
+  | SlackPostDraft
+  | LinearIssueDraft
+  | LinearCommentDraft
 
 function parseDomainPreview(toolName: string, input: unknown): DomainPreview | null {
   const obj = asRecord(input)
@@ -216,6 +237,32 @@ function parseDomainPreview(toolName: string, input: unknown): DomainPreview | n
       channel: obj.channel,
       text: obj.text,
       threadTs: typeof obj.thread_ts === 'string' ? obj.thread_ts : undefined
+    }
+  }
+
+  if (
+    toolName === 'linear_create_issue' &&
+    typeof obj.team_key === 'string' &&
+    typeof obj.title === 'string'
+  ) {
+    return {
+      kind: 'linear_create_issue',
+      teamKey: obj.team_key,
+      title: obj.title,
+      description: typeof obj.description === 'string' ? obj.description : undefined,
+      priority: typeof obj.priority === 'number' ? obj.priority : undefined
+    }
+  }
+
+  if (
+    toolName === 'linear_add_comment' &&
+    typeof obj.issue_id === 'string' &&
+    typeof obj.body === 'string'
+  ) {
+    return {
+      kind: 'linear_add_comment',
+      issueId: obj.issue_id,
+      body: obj.body
     }
   }
 
@@ -338,6 +385,55 @@ function DomainPreviewBody({ previewData }: { previewData: DomainPreview }): Rea
           </div>
           <div className="max-h-64 overflow-y-auto rounded-[6px] border border-outline-variant bg-surface-lowest px-3 py-2.5 text-body-sm">
             <Markdown text={previewData.text} />
+          </div>
+        </div>
+      )
+
+    case 'linear_create_issue': {
+      const priorityInfo: Record<
+        number,
+        { label: string; tone: 'danger' | 'warning' | 'info' | 'neutral' }
+      > = {
+        1: { label: 'Urgent', tone: 'danger' },
+        2: { label: 'High', tone: 'warning' },
+        3: { label: 'Medium', tone: 'info' },
+        4: { label: 'Low', tone: 'neutral' }
+      }
+      const p = previewData.priority ? priorityInfo[previewData.priority] : undefined
+      return (
+        <div className="space-y-3 rounded-[8px] border border-outline-variant bg-surface-low p-3.5">
+          <div className="flex flex-wrap items-center gap-2 text-label-sm text-on-surface-variant">
+            <span className="inline-flex items-center gap-1.5 text-mono-sm text-on-surface">
+              <Layers className="size-3.5 text-info" aria-hidden />
+              {previewData.teamKey.toUpperCase()}
+            </span>
+            <Badge tone="info">Linear ticket</Badge>
+            {p && <Badge tone={p.tone}>{p.label}</Badge>}
+          </div>
+          <div className="text-title-md text-on-surface">{previewData.title}</div>
+          {previewData.description ? (
+            <div className="max-h-64 overflow-y-auto rounded-[6px] border border-outline-variant bg-surface-lowest px-3 py-2.5 text-body-sm">
+              <Markdown text={previewData.description} />
+            </div>
+          ) : (
+            <p className="text-label-sm text-on-surface-variant">No description provided.</p>
+          )}
+        </div>
+      )
+    }
+
+    case 'linear_add_comment':
+      return (
+        <div className="space-y-3 rounded-[8px] border border-outline-variant bg-surface-low p-3.5">
+          <div className="flex flex-wrap items-center gap-2 text-label-sm text-on-surface-variant">
+            <span className="inline-flex items-center gap-1.5 text-mono-sm text-on-surface">
+              <MessageSquare className="size-3.5 text-info" aria-hidden />
+              {previewData.issueId}
+            </span>
+            <Badge tone="info">Linear comment</Badge>
+          </div>
+          <div className="max-h-64 overflow-y-auto rounded-[6px] border border-outline-variant bg-surface-lowest px-3 py-2.5 text-body-sm">
+            <Markdown text={previewData.body} />
           </div>
         </div>
       )
