@@ -4,6 +4,7 @@ import {
   ChevronDown,
   EyeOff,
   GitBranch,
+  Hash,
   History,
   Play,
   Plus,
@@ -25,6 +26,7 @@ import { ThinkingLoader } from './ui/thinking-loader'
 const SUGGESTIONS = [
   { text: 'Triage top unresolved Sentry error', icon: ShieldAlert, iconTone: 'text-error' },
   { text: 'Check failing deploys in my repo', icon: GitBranch, iconTone: 'text-purple' },
+  { text: 'Check #incidents on Slack', icon: Hash, iconTone: 'text-purple' },
   { text: 'Run offline incident demo', icon: Play, iconTone: 'text-info' }
 ]
 

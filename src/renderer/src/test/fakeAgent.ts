@@ -53,6 +53,10 @@ export class FakeAgent implements AgentApi {
   githubAllowedWriteRepos: string[] = []
   /** Next setGithubAllowedWriteRepos fails with this message, if set. */
   rejectGithubAllowedWriteRepos: string | null = null
+  /** Allowed Slack write channels. */
+  slackAllowedWriteChannels: string[] = []
+  /** Next setSlackAllowedWriteChannels fails with this message, if set. */
+  rejectSlackAllowedWriteChannels: string | null = null
   /** Saved triage playbooks. */
   playbooks: TriagePlaybook[] = defaultPlaybooks()
   /** Saved watchdog configuration. */
@@ -130,6 +134,8 @@ export class FakeAgent implements AgentApi {
       sentryOrg: this.sentry.org,
       sentryProject: this.sentry.project,
       sentryHost: this.sentry.host,
+      slackTokenSet: this.secrets.has('slack_token'),
+      slackAllowedWriteChannels: [...this.slackAllowedWriteChannels],
       usage: { ...this.usage },
       piiMasking: this.piiMasking,
       playbooks: this.playbooks.map((p) => ({ ...p })),
@@ -235,6 +241,16 @@ export class FakeAgent implements AgentApi {
       return Promise.resolve({ ok: false, error: { code: 'invalid_input', message } })
     }
     this.githubAllowedWriteRepos = repos.map((r) => r.trim()).filter(Boolean)
+    return ok(null)
+  }
+  setSlackAllowedWriteChannels(channels: string[]): Promise<Result<null>> {
+    this.calls.push(['setSlackAllowedWriteChannels', channels])
+    if (this.rejectSlackAllowedWriteChannels) {
+      const message = this.rejectSlackAllowedWriteChannels
+      this.rejectSlackAllowedWriteChannels = null
+      return Promise.resolve({ ok: false, error: { code: 'invalid_input', message } })
+    }
+    this.slackAllowedWriteChannels = channels.map((c) => c.trim()).filter(Boolean)
     return ok(null)
   }
   setPlaybooks(playbooks: TriagePlaybook[]): Promise<Result<null>> {

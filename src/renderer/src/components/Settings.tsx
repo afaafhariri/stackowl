@@ -37,6 +37,12 @@ const SECRETS: Array<{
     label: 'Sentry auth token',
     help: 'A Sentry auth token with event:read, project:read (and event:write for updates). Only sent to your Sentry host.',
     isSet: (s) => s.sentryTokenSet
+  },
+  {
+    name: 'slack_token',
+    label: 'Slack bot token',
+    help: 'A Slack Bot User OAuth token (xoxb-...) with channels:read, channels:history, groups:read, groups:history, and chat:write. Only sent to slack.com.',
+    isSet: (s) => s.slackTokenSet
   }
 ]
 
@@ -115,6 +121,12 @@ export function Settings({
               description="Control which repositories write tools are allowed to target after approval."
             >
               <GitHubSection state={state} settings={settings} />
+            </Section>
+            <Section
+              title="Slack"
+              description="Control which channels StackOwl may post incident updates to after approval."
+            >
+              <SlackSection state={state} settings={settings} />
             </Section>
             <Section
               title="Privacy & redaction"
@@ -606,6 +618,131 @@ function GitHubWriteAllowlistForm({
         <div className="flex items-center justify-end gap-2 border-t border-outline-variant pt-3">
           <button type="submit" className="btn-primary" disabled={busy || unchanged}>
             Save GitHub settings
+          </button>
+        </div>
+      </form>
+    </>
+  )
+}
+
+/** Optional Slack write channel allowlist enforced deterministically before posting messages. */
+function SlackSection({
+  state,
+  settings
+}: {
+  state: SettingsState
+  settings: SettingsData
+}): React.JSX.Element {
+  const [message, setMessage] = useState<Message>(null)
+  return (
+    <div className="aui-card flex flex-col gap-3 p-4">
+      <SlackWriteAllowlistForm
+        key={settings.slackAllowedWriteChannels.join('\n')}
+        state={state}
+        settings={settings}
+        onMessage={setMessage}
+      />
+      {message && (
+        <p
+          role="status"
+          className={`text-label-sm ${message.error ? 'text-error' : 'text-success'}`}
+        >
+          {message.text}
+        </p>
+      )}
+    </div>
+  )
+}
+
+function SlackWriteAllowlistForm({
+  state,
+  settings,
+  onMessage
+}: {
+  state: SettingsState
+  settings: SettingsData
+  onMessage: (message: Message) => void
+}): React.JSX.Element {
+  const fieldId = useId()
+  const [text, setText] = useState(settings.slackAllowedWriteChannels.join('\n'))
+  const [busy, setBusy] = useState(false)
+
+  const parsed = parseRepoList(text)
+  const unchanged =
+    parsed.length === settings.slackAllowedWriteChannels.length &&
+    parsed.every((ch, idx) => ch === settings.slackAllowedWriteChannels[idx])
+
+  const restricted = settings.slackAllowedWriteChannels.length > 0
+  const statusLabel = restricted
+    ? `Restricted to ${settings.slackAllowedWriteChannels.length} ${
+        settings.slackAllowedWriteChannels.length === 1 ? 'channel' : 'channels'
+      }`
+    : 'Any channel (asks first)'
+
+  const save = async (): Promise<void> => {
+    setBusy(true)
+    const error = await state.setSlackAllowedWriteChannels(parsed)
+    setBusy(false)
+    onMessage(
+      error
+        ? { error: true, text: error }
+        : {
+            error: false,
+            text:
+              parsed.length > 0
+                ? 'Allowed Slack write channels saved.'
+                : 'Cleared allowlist — updates may target any channel after approval.'
+          }
+    )
+  }
+
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-2 text-body-sm">
+        <span className="text-on-surface-variant">Write scope:</span>
+        <span className="text-mono-sm text-on-surface">{statusLabel}</span>
+        <Badge
+          tone={settings.slackTokenSet ? 'success' : 'neutral'}
+          icon={settings.slackTokenSet ? <Check className="size-3" aria-hidden /> : undefined}
+          className="ml-auto"
+        >
+          {settings.slackTokenSet ? 'Connected' : 'Not connected'}
+        </Badge>
+      </div>
+      <p className="text-body-sm text-on-surface-variant">
+        Optionally restrict <span className="font-mono text-on-surface">slack_post_message</span> to
+        specific <span className="font-mono text-on-surface">#channel-name</span> entries or Slack
+        channel IDs (one per line or comma-separated). Leave blank to allow any channel behind
+        approval.
+      </p>
+      <form
+        className="flex flex-col gap-3"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (!busy && !unchanged) void save()
+        }}
+      >
+        <div className="flex flex-col gap-1">
+          <label htmlFor={fieldId} className="text-label-lg text-on-surface">
+            Allowed write channels
+          </label>
+          <textarea
+            id={fieldId}
+            rows={3}
+            value={text}
+            disabled={busy}
+            spellCheck={false}
+            placeholder={'#incidents\n#ops-alerts'}
+            onChange={(e) => {
+              setText(e.target.value)
+              onMessage(null)
+            }}
+            className="input-field font-mono"
+          />
+        </div>
+        <div className="flex items-center justify-end gap-2 border-t border-outline-variant pt-3">
+          <button type="submit" className="btn-primary" disabled={busy || unchanged}>
+            Save Slack settings
           </button>
         </div>
       </form>

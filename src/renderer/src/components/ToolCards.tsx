@@ -5,6 +5,7 @@ import {
   Eye,
   EyeOff,
   GitBranch,
+  Hash,
   LoaderCircle,
   MessageSquare,
   ShieldAlert,
@@ -151,7 +152,14 @@ interface SentryUpdateDraft {
   assignedTo?: string
 }
 
-type DomainPreview = GitHubIssueDraft | GitHubCommentDraft | SentryUpdateDraft
+interface SlackPostDraft {
+  kind: 'slack_post_message'
+  channel: string
+  text: string
+  threadTs?: string
+}
+
+type DomainPreview = GitHubIssueDraft | GitHubCommentDraft | SentryUpdateDraft | SlackPostDraft
 
 function parseDomainPreview(toolName: string, input: unknown): DomainPreview | null {
   const obj = asRecord(input)
@@ -195,6 +203,19 @@ function parseDomainPreview(toolName: string, input: unknown): DomainPreview | n
       org: typeof obj.org === 'string' ? obj.org : undefined,
       status: typeof obj.status === 'string' ? obj.status : undefined,
       assignedTo: typeof obj.assigned_to === 'string' ? obj.assigned_to : undefined
+    }
+  }
+
+  if (
+    toolName === 'slack_post_message' &&
+    typeof obj.channel === 'string' &&
+    typeof obj.text === 'string'
+  ) {
+    return {
+      kind: 'slack_post_message',
+      channel: obj.channel,
+      text: obj.text,
+      threadTs: typeof obj.thread_ts === 'string' ? obj.thread_ts : undefined
     }
   }
 
@@ -296,6 +317,27 @@ function DomainPreviewBody({ previewData }: { previewData: DomainPreview }): Rea
                 </span>
               </div>
             )}
+          </div>
+        </div>
+      )
+
+    case 'slack_post_message':
+      return (
+        <div className="space-y-3 rounded-[8px] border border-outline-variant bg-surface-low p-3.5">
+          <div className="flex flex-wrap items-center gap-2 text-label-sm text-on-surface-variant">
+            <span className="inline-flex items-center gap-1.5 text-mono-sm text-on-surface">
+              <Hash className="size-3.5 text-purple" aria-hidden />
+              {previewData.channel.replace(/^#/, '')}
+            </span>
+            <Badge tone="purple">Slack update</Badge>
+            {previewData.threadTs && (
+              <Badge tone="neutral" className="font-mono">
+                Thread {previewData.threadTs}
+              </Badge>
+            )}
+          </div>
+          <div className="max-h-64 overflow-y-auto rounded-[6px] border border-outline-variant bg-surface-lowest px-3 py-2.5 text-body-sm">
+            <Markdown text={previewData.text} />
           </div>
         </div>
       )

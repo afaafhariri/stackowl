@@ -24,6 +24,8 @@ const agent: AgentApi = {
   setSentryConfig: (config) => ipcRenderer.invoke(Channels.setSentryConfig, config),
   setGithubAllowedWriteRepos: (repos) =>
     ipcRenderer.invoke(Channels.setGithubAllowedWriteRepos, { repos }),
+  setSlackAllowedWriteChannels: (channels) =>
+    ipcRenderer.invoke(Channels.setSlackAllowedWriteChannels, { channels }),
   setPlaybooks: (playbooks) => ipcRenderer.invoke(Channels.setPlaybooks, { playbooks }),
   setWatchdogConfig: (config) => ipcRenderer.invoke(Channels.setWatchdogConfig, config),
   watchdogStatus: () => ipcRenderer.invoke(Channels.watchdogStatus),

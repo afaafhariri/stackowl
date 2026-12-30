@@ -149,6 +149,43 @@ describe('ApprovalCard domain previews', () => {
     expect(screen.getByText('Unassigned')).toBeTruthy()
   })
 
+  it('renders Slack post preview with channel, thread badge, Markdown body, and Raw JSON toggle', () => {
+    const tool: ToolView = {
+      id: 't4b',
+      name: 'slack_post_message',
+      input: {
+        channel: '#incidents',
+        thread_ts: '1764599295.000180',
+        text: '**CHECKOUT-412** mitigated via rollback.'
+      },
+      status: {
+        kind: 'awaiting',
+        description: 'Post a Slack incident update',
+        scopes: ['once'],
+        untrustedSources: ['slack_read_channel']
+      }
+    }
+
+    render(
+      <ApprovalCard
+        tool={tool}
+        description="Post a Slack incident update"
+        scopes={['once']}
+        untrustedSources={['slack_read_channel']}
+        onAnswer={vi.fn()}
+      />
+    )
+
+    const card = screen.getByRole('group', { name: 'Approve slack_post_message?' })
+    expect(card.textContent).toContain('incidents')
+    expect(card.textContent).toContain('Slack update')
+    expect(card.textContent).toContain('Thread 1764599295.000180')
+    expect(screen.getByText('CHECKOUT-412').tagName).toBe('STRONG')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Raw JSON' }))
+    expect(card.textContent).toContain('"channel": "#incidents"')
+  })
+
   it('falls back to raw JSON without a preview toggle for generic tools', () => {
     const tool: ToolView = {
       id: 't5',

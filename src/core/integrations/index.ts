@@ -2,6 +2,7 @@ import { incidentTools } from '../incident/correlate'
 import type { ToolRegistry } from '../tools'
 import { GitHubApi, githubTools } from './github'
 import { SentryApi, sentryTools } from './sentry'
+import { SlackApi, slackTools } from './slack'
 
 export { correlateStackWithCommits, incidentTools } from '../incident/correlate'
 export {
@@ -21,12 +22,27 @@ export {
   validateSentryConfig,
   type SentryConfig
 } from './sentry'
+export {
+  SLACK_ALLOWED_WRITE_CHANNELS_KEY,
+  SLACK_HOSTS,
+  SLACK_TOKEN,
+  SlackApi,
+  isSlackChannelAllowed,
+  readAllowedSlackChannels,
+  validateAllowedSlackChannels
+} from './slack'
 
-/** Registers every tool. Pass `github` or `sentry` to point tools at fake servers in tests. */
+/** Registers every tool. Pass fake API clients to point tools at mock servers in tests. */
 export function registerTools(
   registry: ToolRegistry,
   github: GitHubApi = new GitHubApi(),
-  sentry: SentryApi = new SentryApi()
+  sentry: SentryApi = new SentryApi(),
+  slack: SlackApi = new SlackApi()
 ): ToolRegistry {
-  return registry.register(...githubTools(github), ...sentryTools(sentry), ...incidentTools())
+  return registry.register(
+    ...githubTools(github),
+    ...sentryTools(sentry),
+    ...slackTools(slack),
+    ...incidentTools()
+  )
 }

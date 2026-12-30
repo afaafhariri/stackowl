@@ -78,6 +78,12 @@ import {
   type SecretStore
 } from './ports'
 import {
+  SLACK_ALLOWED_WRITE_CHANNELS_KEY,
+  SLACK_TOKEN,
+  readAllowedSlackChannels,
+  validateAllowedSlackChannels
+} from './integrations/slack'
+import {
   PLAYBOOKS_KEY,
   readPlaybooks,
   serializePlaybooks,
@@ -194,6 +200,9 @@ export interface Settings {
   sentryOrg: string
   sentryProject: string
   sentryHost: string
+  slackTokenSet: boolean
+  /** Optional allowlist of Slack channels (`#name` or channel ID) that `slack_post_message` may target. */
+  slackAllowedWriteChannels: string[]
   tools: ToolInfo[]
   /** Tokens used today and the daily limit. */
   usage: UsageToday
@@ -205,12 +214,13 @@ export interface Settings {
   watchdog: WatchdogConfig
 }
 
-export type SecretName = 'gemini_api_key' | 'github_token' | 'sentry_token'
+export type SecretName = 'gemini_api_key' | 'github_token' | 'sentry_token' | 'slack_token'
 
 const SECRET_KEYS: Record<SecretName, string> = {
   gemini_api_key: GEMINI_API_KEY,
   github_token: GITHUB_TOKEN,
-  sentry_token: SENTRY_TOKEN
+  sentry_token: SENTRY_TOKEN,
+  slack_token: SLACK_TOKEN
 }
 
 const MODEL_CHOICE_KEY = 'model_choice'
@@ -226,13 +236,15 @@ function describeModel(config: LlmConfig): string {
 const SECRET_LABELS: Record<SecretName, string> = {
   gemini_api_key: 'Gemini API key',
   github_token: 'GitHub token',
-  sentry_token: 'Sentry token'
+  sentry_token: 'Sentry token',
+  slack_token: 'Slack bot token'
 }
 
 const INVALID_SECRET: Record<SecretName, string> = {
   gemini_api_key: "That doesn't look like an API key",
   github_token: "That doesn't look like a GitHub token",
-  sentry_token: "That doesn't look like a Sentry auth token"
+  sentry_token: "That doesn't look like a Sentry auth token",
+  slack_token: "That doesn't look like a Slack bot token"
 }
 
 /** Why a request was refused. Messages are fit to show the user and never contain secrets. */
@@ -590,7 +602,8 @@ export class AgentService {
     const config = await this.modelConfig()
     const sentry = await readSentryConfig(this.preferences)
     const githubAllowedWriteRepos = await readAllowedWriteRepos(this.preferences)
-    const [playbooks, watchdog] = await Promise.all([
+    const [slackAllowedWriteChannels, playbooks, watchdog] = await Promise.all([
+      readAllowedSlackChannels(this.preferences),
       readPlaybooks(this.preferences),
       readWatchdogConfig(this.preferences)
     ])
@@ -605,6 +618,8 @@ export class AgentService {
       sentryOrg: sentry.org,
       sentryProject: sentry.project,
       sentryHost: sentry.host,
+      slackTokenSet: Boolean(await secrets.get(SLACK_TOKEN)),
+      slackAllowedWriteChannels,
       tools: registry.specs().map(({ name, description, effect, networkHosts }) => ({
         name,
         description,
@@ -682,6 +697,19 @@ export class AgentService {
       'neutral',
       'Updated GitHub write allowlist',
       parsed.value.length > 0 ? parsed.value.join(', ') : 'Any repository'
+    )
+  }
+
+  /** Saves the optional allowlist of Slack channels (`#name` or channel ID) write tools may target. */
+  async setSlackAllowedWriteChannels(channels: string[]): Promise<void> {
+    const parsed = validateAllowedSlackChannels(channels)
+    if (!parsed.ok) throw new ServiceError('invalid_input', parsed.message)
+    await this.preferences.set(SLACK_ALLOWED_WRITE_CHANNELS_KEY, parsed.value)
+    this.deps.logger.info('slack allowed write channels changed', { count: parsed.value.length })
+    this.record(
+      'neutral',
+      'Updated Slack write allowlist',
+      parsed.value.length > 0 ? parsed.value.join(', ') : 'Any channel'
     )
   }
 

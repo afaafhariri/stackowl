@@ -242,7 +242,9 @@ const INCIDENT_KEYWORDS = new Set([
 ])
 
 function isIncidentTriagePrompt(text: string): boolean {
-  return tokenize(text).some((token) => INCIDENT_KEYWORDS.has(token))
+  const tokens = tokenize(text)
+  if (tokens.includes('slack')) return false
+  return tokens.some((token) => INCIDENT_KEYWORDS.has(token))
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -514,6 +516,34 @@ function pickTool(
   const has = (...options: string[]): boolean => tokens.some((t) => options.includes(t))
   const follows = (first: string, ...next: string[]): boolean =>
     tokens.some((t, i) => t === first && next.includes(tokens[i + 1] ?? ''))
+
+  if (has('slack')) {
+    const channelMatch = text.match(/#([a-z0-9][a-z0-9_-]{0,79})/i)
+    const channel = channelMatch ? `#${channelMatch[1].toLowerCase()}` : '#incidents'
+    if (
+      available.includes('slack_post_message') &&
+      has('post', 'send', 'notify', 'share', 'announce', 'update')
+    ) {
+      return {
+        name: 'slack_post_message',
+        input: {
+          channel,
+          text: [
+            `*Incident Update — \`${DEMO_SENTRY_SHORT_ID}\`*`,
+            `• *Root cause:* Commit \`${DEMO_CULPRIT_SHA.slice(0, 7)}\` dereferences \`paymentIntent.metadata.idempotencyKey\` when gateway 504 fallback omits \`metadata\`.`,
+            '• *Impact:* 1,482 events across 319 checkout users.',
+            `• *Next step:* Reverting \`${DEMO_CULPRIT_SHA.slice(0, 7)}\` and adding a 504 fallback regression test.`
+          ].join('\n')
+        }
+      }
+    }
+    if (available.includes('slack_list_channels') && has('list', 'channels') && !channelMatch) {
+      return { name: 'slack_list_channels', input: { limit: 10 } }
+    }
+    if (available.includes('slack_read_channel')) {
+      return { name: 'slack_read_channel', input: { channel, limit: 10 } }
+    }
+  }
 
   if (
     available.includes('github_list_workflow_runs') &&

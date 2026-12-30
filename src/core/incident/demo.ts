@@ -386,3 +386,137 @@ export function demoGithubPostComment(repo: string, issueNumber: number): JsonVa
     created_at: DEMO_EVENT_TIMESTAMP
   }
 }
+
+export const DEMO_SLACK_CHANNELS = [
+  {
+    id: 'C08INCIDENTS',
+    name: 'incidents',
+    is_private: false,
+    num_members: 42,
+    topic: 'Active production incident coordination · Sev1/Sev2',
+    purpose: 'Coordinate incident triage, mitigations, and postmortems'
+  },
+  {
+    id: 'C08DEPLOYS',
+    name: 'deployments',
+    is_private: false,
+    num_members: 28,
+    topic: 'Automated production release notifications',
+    purpose: 'Production deploy feed for checkout-api and web'
+  },
+  {
+    id: 'C08CHECKOUT',
+    name: 'checkout-alerts',
+    is_private: true,
+    num_members: 14,
+    topic: 'Checkout service Sentry + payment gateway alerts',
+    purpose: 'Payment pipeline alerts and on-call handoffs'
+  }
+] as const
+
+export function demoSlackListChannels(query?: string): JsonValue {
+  const q = query?.trim().toLowerCase() ?? ''
+  const channels = DEMO_SLACK_CHANNELS.filter(
+    (c) =>
+      !q ||
+      c.name.toLowerCase().includes(q) ||
+      c.topic.toLowerCase().includes(q) ||
+      c.purpose.toLowerCase().includes(q)
+  ).map((c) => ({ ...c }))
+  return {
+    demo: true,
+    total: channels.length,
+    channels
+  }
+}
+
+export function demoSlackReadChannel(channelInput: string, limit = 10): JsonValue {
+  const normalized = channelInput.trim().replace(/^#/, '').toLowerCase()
+  const matched =
+    DEMO_SLACK_CHANNELS.find(
+      (c) => c.id.toLowerCase() === normalized || c.name.toLowerCase() === normalized
+    ) ?? DEMO_SLACK_CHANNELS[0]
+
+  const messagesByChannel: Record<string, JsonValue[]> = {
+    C08INCIDENTS: [
+      {
+        ts: '1764599295.000180',
+        timestamp: '2026-12-01T14:28:15Z',
+        user: 'U02JORDAN',
+        text: `Seeing CHECKOUT-412 spike right after the 13:57 deploy — 300+ users hitting TypeError on idempotencyKey when Stripe gateway returns 504.`,
+        reply_count: 2
+      },
+      {
+        ts: '1764598980.000140',
+        timestamp: '2026-12-01T14:23:00Z',
+        user: 'U01MAYA',
+        text: `Canary Smoke Tests failed on commit ${DEMO_CULPRIT_SHA.slice(0, 7)}. Checking retry.ts fallback payload now.`,
+        reply_count: 0
+      },
+      {
+        ts: '1764597600.000100',
+        timestamp: '2026-12-01T14:00:00Z',
+        user: 'U03ONCALL',
+        text: 'Opened incident bridge for elevated checkout 5xx rate. Please keep customer tokens out of channel.',
+        reply_count: 1
+      }
+    ],
+    C08DEPLOYS: [
+      {
+        ts: '1764597462.000090',
+        timestamp: '2026-12-01T13:57:42Z',
+        user: 'B01DEPLOYBOT',
+        text: `Deployed checkout-api@${DEMO_CULPRIT_SHA.slice(0, 7)} to production (refactor(checkout): propagate idempotencyKey on payment retries) by maya-lin.`,
+        reply_count: 0
+      },
+      {
+        ts: '1764590100.000040',
+        timestamp: '2026-12-01T11:55:00Z',
+        user: 'B01DEPLOYBOT',
+        text: 'Deployed checkout-api@9c3d41a to production (chore: bump payment SDK timeout metrics) by alex-chen.',
+        reply_count: 0
+      }
+    ],
+    C08CHECKOUT: [
+      {
+        ts: '1764599220.000160',
+        timestamp: '2026-12-01T14:27:00Z',
+        user: 'B02SENTRYBOT',
+        text: `Alert triggered: ${DEMO_SENTRY_SHORT_ID} (fatal) exceeded 1,000 events in 30m on checkout-api.`,
+        reply_count: 0
+      }
+    ]
+  }
+
+  const allMessages = messagesByChannel[matched.id] ?? messagesByChannel.C08INCIDENTS
+  return {
+    demo: true,
+    channel: matched.id,
+    channel_name: `#${matched.name}`,
+    messages: allMessages.slice(0, limit)
+  }
+}
+
+export function demoSlackPostMessage(channel: string, threadTs?: string): JsonValue {
+  const normalized = channel.trim().replace(/^#/, '').toLowerCase()
+  const matched =
+    DEMO_SLACK_CHANNELS.find(
+      (c) => c.id.toLowerCase() === normalized || c.name.toLowerCase() === normalized
+    ) ?? null
+  const channelId = matched?.id ?? (channel.startsWith('#') ? 'C08INCIDENTS' : channel)
+  const channelName = matched
+    ? `#${matched.name}`
+    : channel.startsWith('#')
+      ? channel
+      : `#${channel}`
+  const ts = '1764599400.000200'
+  return {
+    status: 'posted',
+    demo: true,
+    channel: channelId,
+    channel_name: channelName,
+    ts,
+    ...(threadTs ? { thread_ts: threadTs } : {}),
+    permalink: `https://acme-shop.slack.com/archives/${channelId}/p${ts.replace('.', '')}`
+  }
+}
