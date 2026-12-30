@@ -45,6 +45,7 @@
   --on-surface-variant: #646875;
   --outline: rgba(15, 23, 42, 0.17);
   --outline-variant: rgba(15, 23, 42, 0.085);
+  --grid-dot: rgba(15, 23, 42, 0.26);
 
   /* Modern cobalt accent */
   --primary: #2563eb;
@@ -113,6 +114,7 @@
   --on-surface-variant: #8f93a2;
   --outline: rgba(255, 255, 255, 0.15);
   --outline-variant: rgba(255, 255, 255, 0.075);
+  --grid-dot: rgba(255, 255, 255, 0.18);
 
   --primary: #3b82f6;
   --on-primary: #ffffff;
@@ -356,9 +358,9 @@ body {
   }
 
   .splash-grid {
-    background-image: radial-gradient(var(--outline) 1px, transparent 1px);
+    background-image: radial-gradient(var(--grid-dot) 1.15px, transparent 1.15px);
     background-size: 24px 24px;
-    mask-image: radial-gradient(circle at center, black 10%, transparent 72%);
+    mask-image: radial-gradient(circle at center, black 22%, transparent 82%);
   }
 
   .splash-emblem-enter {

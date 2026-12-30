@@ -6,6 +6,8 @@ import {
   GitBranch,
   Hash,
   History,
+  LoaderCircle,
+  Mic,
   Play,
   Plus,
   RotateCcw,
@@ -13,10 +15,16 @@ import {
   Square,
   Trash2
 } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { Decision, InvestigationSummary, TriagePlaybook } from '../../../shared/ipc-contract'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type {
+  AgentApi,
+  Decision,
+  InvestigationSummary,
+  TriagePlaybook
+} from '../../../shared/ipc-contract'
 import type { Chat as ChatState } from '../state/useChat'
 import { isBusy, type ChatMessage } from '../state/transcript'
+import { useVoiceInput } from '../state/useVoiceInput'
 import { StackOwlEmblem } from './BrandMark'
 import { Markdown } from './Markdown'
 import { ApprovalCard, ToolCard } from './ToolCards'
@@ -31,16 +39,20 @@ const SUGGESTIONS = [
 ]
 
 export function Chat({
+  agent,
   chat,
   disabled,
+  geminiKeySet = false,
   investigations = [],
   playbooks = [],
   onSelectInvestigation,
   onDeleteInvestigation,
   onNewInvestigation
 }: {
+  agent?: AgentApi
   chat: ChatState
   disabled: boolean
+  geminiKeySet?: boolean
   investigations?: InvestigationSummary[]
   playbooks?: TriagePlaybook[]
   onSelectInvestigation?: (id: string) => void
@@ -77,18 +89,28 @@ export function Chat({
   }, [transcript])
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-surface">
+    <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-surface">
+      <div
+        aria-hidden
+        className="splash-grid pointer-events-none absolute inset-0 opacity-85 dark:opacity-65"
+      />
       {investigations.length > 0 && onSelectInvestigation && (
-        <InvestigationSwitcher
-          items={investigations}
-          activeId={conversationId}
-          busy={busy}
-          onSelect={onSelectInvestigation}
-          onDelete={onDeleteInvestigation}
-          onNew={onNewInvestigation}
-        />
+        <div className="relative z-10">
+          <InvestigationSwitcher
+            items={investigations}
+            activeId={conversationId}
+            busy={busy}
+            onSelect={onSelectInvestigation}
+            onDelete={onDeleteInvestigation}
+            onNew={onNewInvestigation}
+          />
+        </div>
       )}
-      <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto">
+      <div
+        ref={scrollRef}
+        onScroll={onScroll}
+        className="relative z-10 min-h-0 flex-1 overflow-y-auto"
+      >
         {transcript.messages.length === 0 ? (
           <EmptyState onPick={(text) => send(text)} playbooks={playbooks} disabled={disabled} />
         ) : (
@@ -110,13 +132,16 @@ export function Chat({
           </div>
         )}
       </div>
-      <Composer
-        busy={busy}
-        disabled={disabled}
-        playbooks={playbooks}
-        onSend={send}
-        onStop={chat.stop}
-      />
+      <div className="relative z-10">
+        <Composer
+          agent={agent}
+          geminiKeySet={geminiKeySet}
+          busy={busy}
+          disabled={disabled}
+          onSend={send}
+          onStop={chat.stop}
+        />
+      </div>
     </div>
   )
 }
@@ -136,9 +161,6 @@ function EmptyState({
         <div className="mb-4 [--on-primary:#fafafa] [--primary:#18181b] dark:[--on-primary:#fafafa] dark:[--primary:#27272e]">
           <StackOwlEmblem className="size-14 transition-transform duration-200 ease-out hover:scale-[1.04]" />
         </div>
-        <Badge tone="purple" dot className="mb-2.5">
-          Local-first triage console
-        </Badge>
         <h1 className="text-headline-lg text-on-surface">StackOwl Incident Triage</h1>
         <p className="mt-2 text-body-md text-on-surface-variant">
           Investigate Sentry errors, correlate GitHub commits and PRs, and draft fixes. Secrets are
@@ -288,148 +310,195 @@ function Message({
   )
 }
 
+function formatElapsed(seconds: number): string {
+  const mins = Math.floor(seconds / 60)
+  const secs = seconds % 60
+  return `${mins}:${String(secs).padStart(2, '0')}`
+}
+
 function Composer({
+  agent,
+  geminiKeySet,
   busy,
   disabled,
-  playbooks,
   onSend,
   onStop
 }: {
+  agent?: AgentApi
+  geminiKeySet: boolean
   busy: boolean
   disabled: boolean
-  playbooks: TriagePlaybook[]
   onSend: (text: string) => boolean
   onStop: () => void
 }): React.JSX.Element {
   const [draft, setDraft] = useState('')
-  const [playbooksOpen, setPlaybooksOpen] = useState(false)
   const inputRef = useRef<HTMLTextAreaElement>(null)
-  const popoverRef = useRef<HTMLDivElement>(null)
+
+  const appendTranscript = useCallback((spoken: string) => {
+    setDraft((prev) => {
+      const trimmed = prev.trimEnd()
+      return trimmed ? `${trimmed} ${spoken}` : spoken
+    })
+    requestAnimationFrame(() => inputRef.current?.focus())
+  }, [])
+
+  const voice = useVoiceInput({
+    agent,
+    geminiKeySet,
+    onTranscript: appendTranscript
+  })
+
+  const displayValue = voice.interimText
+    ? draft.trimEnd()
+      ? `${draft.trimEnd()} ${voice.interimText}`
+      : voice.interimText
+    : draft
+
   useLayoutEffect(() => {
     const el = inputRef.current
     if (!el) return
     el.style.height = 'auto'
     el.style.height = `${el.scrollHeight}px`
-  }, [draft])
-  useEffect(() => {
-    if (!playbooksOpen) return
-    const onPointerDown = (event: MouseEvent): void => {
-      if (popoverRef.current && !popoverRef.current.contains(event.target as Node)) {
-        setPlaybooksOpen(false)
-      }
-    }
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') setPlaybooksOpen(false)
-    }
-    window.addEventListener('mousedown', onPointerDown)
-    window.addEventListener('keydown', onKey)
-    return () => {
-      window.removeEventListener('mousedown', onPointerDown)
-      window.removeEventListener('keydown', onKey)
-    }
-  }, [playbooksOpen])
+  }, [displayValue])
+
   const submit = (): void => {
-    if (onSend(draft)) setDraft('')
+    if (voice.status === 'listening') voice.stop()
+    if (onSend(displayValue)) setDraft('')
   }
+  const hasDraft = displayValue.trim().length > 0
+  const listening = voice.status === 'listening'
+  const transcribing = voice.status === 'transcribing'
+
   return (
-    <div className="border-t border-outline-variant bg-surface-lowest px-6 py-4">
+    <div className="pointer-events-none px-5 pt-2 pb-5">
       <div
-        ref={popoverRef}
-        className="relative mx-auto flex max-w-3xl items-end gap-2 rounded-[8px] border border-outline-variant bg-surface p-2 transition-colors duration-100 focus-within:border-primary focus-within:ring-1 focus-within:ring-primary"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) inputRef.current?.focus()
+        }}
+        className={`pointer-events-auto mx-auto flex max-w-3xl cursor-text flex-col rounded-[18px] border bg-surface-lowest/95 shadow-[0_6px_24px_rgba(15,23,42,0.06),0_1px_2px_rgba(15,23,42,0.04)] backdrop-blur-md transition-[border-color,box-shadow] duration-150 ease-out focus-within:border-outline focus-within:ring-2 focus-within:ring-primary/15 dark:shadow-[0_10px_32px_rgba(0,0,0,0.45),0_0_0_1px_rgba(255,255,255,0.04)] ${
+          listening ? 'border-error/45 ring-2 ring-error/15' : 'border-outline-variant'
+        }`}
       >
-        {playbooks.length > 0 && (
-          <button
-            type="button"
-            aria-label="Insert playbook"
-            aria-expanded={playbooksOpen}
-            title="Insert a triage playbook"
-            disabled={disabled || busy}
-            onClick={() => setPlaybooksOpen((prev) => !prev)}
-            className="btn-icon size-9 shrink-0"
-          >
-            <BookOpen className="size-4 text-purple" aria-hidden />
-          </button>
-        )}
-        {playbooksOpen && (
-          <div
-            role="menu"
-            aria-label="Triage playbooks"
-            className="animate-popover-enter absolute bottom-full left-0 z-20 mb-2 w-80 max-w-[calc(100vw-3rem)] overflow-hidden rounded-[10px] border border-outline-variant bg-surface-lowest shadow-lg"
-          >
-            <div className="border-b border-outline-variant bg-surface-low px-3 py-2 text-label-sm font-medium text-on-surface-variant">
-              Launch a triage playbook
-            </div>
-            <ul className="max-h-64 divide-y divide-outline-variant overflow-y-auto">
-              {playbooks.map((pb) => (
-                <li key={pb.id}>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setPlaybooksOpen(false)
-                      if (onSend(pb.prompt)) setDraft('')
-                    }}
-                    className="flex w-full flex-col gap-0.5 px-3 py-2.5 text-left transition-colors hover:bg-surface-low"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="truncate text-label-lg text-on-surface">{pb.name}</span>
-                      <Badge tone="purple" className="shrink-0">
-                        {pb.tag}
-                      </Badge>
-                    </div>
-                    {pb.description && (
-                      <span className="line-clamp-1 text-body-sm text-on-surface-variant">
-                        {pb.description}
-                      </span>
-                    )}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
         <textarea
           aria-label="Message"
           ref={inputRef}
           rows={1}
-          value={draft}
+          value={displayValue}
           disabled={disabled}
           placeholder={
-            busy ? 'Investigating…' : 'Paste an error, Sentry issue, or ask about GitHub…'
+            listening
+              ? 'Listening… speak your incident query'
+              : transcribing
+                ? 'Transcribing voice…'
+                : busy
+                  ? 'Investigating…'
+                  : 'Ask anything, paste an error, or triage a Sentry / Slack / Linear issue…'
           }
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={(e) => {
+            if (voice.error) voice.clearError()
+            setDraft(e.target.value)
+          }}
           onKeyDown={(e) => {
+            if (e.key === 'Escape' && listening) {
+              e.preventDefault()
+              e.stopPropagation()
+              voice.stop()
+              return
+            }
             if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault()
               submit()
             }
           }}
-          className="max-h-48 min-h-9 flex-1 resize-none overflow-y-auto bg-transparent px-2 py-1.5 text-body-md text-on-surface outline-none placeholder:text-on-surface-variant"
+          className="max-h-48 min-h-[46px] w-full resize-none overflow-y-auto bg-transparent px-4 pt-3.5 pb-1.5 text-[14.5px] leading-[22px] text-on-surface outline-none placeholder:text-on-surface-variant/75 disabled:opacity-50"
         />
-        {busy ? (
-          <button
-            type="button"
-            aria-label="Stop"
-            className="icon-btn bg-primary text-on-primary hover:opacity-90"
-            onClick={onStop}
-          >
-            <Square className="size-3.5 fill-current" aria-hidden />
-          </button>
-        ) : (
-          <button
-            type="button"
-            aria-label="Send"
-            className="icon-btn bg-primary text-on-primary hover:opacity-90 disabled:opacity-40"
-            disabled={disabled || !draft.trim()}
-            onClick={submit}
-          >
-            <ArrowUp className="size-4" aria-hidden />
-          </button>
-        )}
+
+        <div className="flex items-center justify-between gap-2 px-3 pt-1 pb-2.5">
+          <span className="flex min-w-0 items-center gap-2 pl-1 text-[11.5px] text-on-surface-variant/70 select-none">
+            {listening ? (
+              <>
+                <span className="size-2 shrink-0 animate-pulse rounded-full bg-error" aria-hidden />
+                <span className="truncate font-medium text-error tabular-nums">
+                  Listening {formatElapsed(voice.elapsedSeconds)} · Click mic to finish
+                </span>
+              </>
+            ) : transcribing ? (
+              <span className="truncate text-info">Transcribing voice…</span>
+            ) : voice.error ? (
+              <span role="alert" className="truncate text-error">
+                {voice.error}
+              </span>
+            ) : busy ? (
+              <span>Esc to stop</span>
+            ) : (
+              <span>Enter to send · Shift+Enter for new line</span>
+            )}
+          </span>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            {!busy && (
+              <button
+                type="button"
+                aria-label={
+                  listening
+                    ? 'Stop voice typing'
+                    : transcribing
+                      ? 'Transcribing voice'
+                      : 'Voice typing'
+                }
+                aria-pressed={listening}
+                title={
+                  listening
+                    ? 'Stop voice typing (Esc)'
+                    : transcribing
+                      ? 'Transcribing…'
+                      : 'Voice typing'
+                }
+                disabled={disabled || transcribing}
+                onClick={voice.toggle}
+                className={`flex size-8 shrink-0 items-center justify-center rounded-full transition-[background-color,color,transform,box-shadow] duration-150 ease-out active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 ${
+                  listening
+                    ? 'bg-error/15 text-error ring-1 ring-error/40 hover:bg-error/20'
+                    : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface'
+                }`}
+              >
+                {transcribing ? (
+                  <LoaderCircle className="size-4 animate-spin text-info" aria-hidden />
+                ) : (
+                  <Mic className={`size-4 ${listening ? 'animate-pulse' : ''}`} aria-hidden />
+                )}
+              </button>
+            )}
+
+            {busy ? (
+              <button
+                type="button"
+                aria-label="Stop"
+                title="Stop run (Esc)"
+                onClick={onStop}
+                className="flex size-8 shrink-0 items-center justify-center rounded-full bg-on-surface text-surface-lowest shadow-xs transition-[opacity,transform] duration-150 ease-out hover:opacity-90 active:scale-95"
+              >
+                <Square className="size-3 fill-current" aria-hidden />
+              </button>
+            ) : (
+              <button
+                type="button"
+                aria-label="Send"
+                title="Send message (Enter)"
+                disabled={disabled || !hasDraft || transcribing}
+                onClick={submit}
+                className={`flex size-8 shrink-0 items-center justify-center rounded-full transition-[background-color,color,opacity,transform,box-shadow] duration-150 ease-out active:scale-95 disabled:cursor-not-allowed disabled:active:scale-100 ${
+                  hasDraft && !disabled && !transcribing
+                    ? 'bg-primary text-on-primary shadow-xs hover:bg-primary-container'
+                    : 'bg-surface-high text-on-surface-variant/55'
+                }`}
+              >
+                <ArrowUp className="size-4 stroke-[2.25]" aria-hidden />
+              </button>
+            )}
+          </div>
+        </div>
       </div>
-      <p className="mt-2 text-center text-label-sm text-on-surface-variant">
-        Enter to send · Shift+Enter for a new line · Esc to stop
-      </p>
     </div>
   )
 }

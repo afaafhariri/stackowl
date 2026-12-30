@@ -1,4 +1,4 @@
-import { Bug, MessageSquare, Moon, Plus, Settings, Sun, Terminal } from 'lucide-react'
+import { Bug, MessageSquare, Moon, Plus, Search, Settings, Sun, Terminal } from 'lucide-react'
 import type { Settings as SettingsData } from '../../../shared/ipc-contract'
 import type { Theme } from '../state/useTheme'
 import { StackOwlMark } from './BrandMark'
@@ -41,6 +41,7 @@ export function Rail({
   unreadAlertsCount = 0,
   theme,
   onToggleTheme,
+  onOpenCommandPalette,
   width
 }: {
   view: View
@@ -54,6 +55,7 @@ export function Rail({
   unreadAlertsCount?: number
   theme: Theme
   onToggleTheme: () => void
+  onOpenCommandPalette?: () => void
   width: number
 }): React.JSX.Element {
   const missing = missingSetupItems(settings)
@@ -172,8 +174,8 @@ export function Rail({
         )}
       </div>
 
-      {/* Footer Animated Theme Icon Button */}
-      <div className="flex items-center justify-start border-t border-outline-variant pt-3">
+      {/* Footer Controls: Compact Theme Toggle + Command Palette Trigger */}
+      <div className="flex items-center justify-between gap-2 border-t border-outline-variant pt-3">
         <button
           type="button"
           role="switch"
@@ -181,21 +183,34 @@ export function Rail({
           aria-label="Toggle dark mode"
           title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
           onClick={onToggleTheme}
-          className="btn-icon relative size-9 overflow-hidden"
+          className="btn-icon relative size-7 shrink-0 overflow-hidden p-0"
         >
           <Sun
             aria-hidden
-            className={`absolute size-4 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            className={`absolute size-3.5 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
               theme === 'dark' ? 'scale-50 -rotate-90 opacity-0' : 'scale-100 rotate-0 opacity-100'
             }`}
           />
           <Moon
             aria-hidden
-            className={`absolute size-4 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            className={`absolute size-3.5 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
               theme === 'dark' ? 'scale-100 rotate-0 opacity-100' : 'scale-50 rotate-90 opacity-0'
             }`}
           />
         </button>
+
+        {onOpenCommandPalette && (
+          <button
+            type="button"
+            onClick={onOpenCommandPalette}
+            aria-label="Open command palette"
+            title="Command palette (Cmd/Ctrl+K)"
+            className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-[7px] border border-outline-variant bg-surface-lowest px-2 text-on-surface-variant shadow-2xs transition-[background-color,border-color,color,transform] duration-150 ease-out hover:border-outline hover:bg-surface-container hover:text-on-surface active:scale-[0.97]"
+          >
+            <Search className="size-3.5" aria-hidden />
+            <Kbd keys={['mod', 'K']} />
+          </button>
+        )}
       </div>
     </aside>
   )

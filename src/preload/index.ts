@@ -47,6 +47,8 @@ const agent: AgentApi = {
   activity: () => ipcRenderer.invoke(Channels.activity),
   setModel: (provider, modelId) => ipcRenderer.invoke(Channels.setModel, { provider, modelId }),
   listModels: (provider) => ipcRenderer.invoke(Channels.listModels, { provider }),
+  transcribeAudio: (audioBase64, mimeType) =>
+    ipcRenderer.invoke(Channels.transcribeAudio, { audioBase64, mimeType }),
   onRunEvent: (listener) => {
     const handler = (_event: IpcRendererEvent, params: RunEventParams): void => listener(params)
     ipcRenderer.on(Channels.runEvent, handler)

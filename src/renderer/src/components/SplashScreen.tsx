@@ -87,7 +87,10 @@ export function SplashScreen({
       }`}
     >
       {/* Subtle architectural coordinate grid */}
-      <div aria-hidden className="splash-grid pointer-events-none absolute inset-0 opacity-60" />
+      <div
+        aria-hidden
+        className="splash-grid pointer-events-none absolute inset-0 opacity-85 dark:opacity-65"
+      />
 
       {/* Center Emblem + Identity */}
       <div className="relative flex flex-col items-center gap-6 text-center">

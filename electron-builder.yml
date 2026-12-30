@@ -16,6 +16,8 @@ asarUnpack:
 mac:
   entitlementsInherit: build/entitlements.mac.plist
   notarize: false
+  extendInfo:
+    NSMicrophoneUsageDescription: StackOwl uses the microphone for optional voice typing in incident triage chat.
 dmg:
   artifactName: ${name}-${version}.${ext}
 win:

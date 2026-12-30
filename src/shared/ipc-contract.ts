@@ -92,6 +92,7 @@ export const Channels = {
   activity: 'agent:activity',
   setModel: 'agent:set-model',
   listModels: 'agent:list-models',
+  transcribeAudio: 'agent:transcribe-audio',
   /** main → renderer */
   runEvent: 'agent:run-event',
   /** main → renderer: a new activity entry */
@@ -166,6 +167,8 @@ export interface AgentApi {
   setModel(provider: Provider, modelId: string | null): Promise<Result<null>>
   /** The models a provider offers to the saved key, read from its API. */
   listModels(provider: Provider): Promise<Result<ModelList>>
+  /** Transcribes a short recorded audio clip for voice typing in Chat. */
+  transcribeAudio?(audioBase64: string, mimeType: string): Promise<Result<{ text: string }>>
   /** Returns an unsubscribe function. */
   onRunEvent(listener: (params: RunEventParams) => void): () => void
   /** New activity entries as they're recorded. Returns an unsubscribe function. */

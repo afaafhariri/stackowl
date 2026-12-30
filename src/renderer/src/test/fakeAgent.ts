@@ -209,6 +209,12 @@ export class FakeAgent implements AgentApi {
     this.calls.push(['listModels', provider])
     return ok(this.modelLists[provider] ?? { status: 'ok', models: [] })
   }
+  /** Optional canned transcript returned by `transcribeAudio`. */
+  transcribeResult: string = 'Triage checkout 504 spike'
+  transcribeAudio(audioBase64: string, mimeType: string): Promise<Result<{ text: string }>> {
+    this.calls.push(['transcribeAudio', audioBase64.length, mimeType])
+    return ok({ text: this.transcribeResult })
+  }
   setTokenLimit(limit: number | null): Promise<Result<null>> {
     this.calls.push(['setTokenLimit', limit])
     if (limit !== null && limit < 10_000) {

@@ -4,7 +4,7 @@
  * The Electron main process calls it and forwards its events to the window. It has no
  * Electron dependency, so another host could put any transport in front of it.
  */
-import type { LanguageModel, ModelMessage } from 'ai'
+import { generateText, type LanguageModel, type ModelMessage } from 'ai'
 import {
   MemoryActivityStore,
   clipDetail,
@@ -125,6 +125,15 @@ export const MAX_INVESTIGATIONS_LIST = 100
 export const MAX_TEXT_CHARS = 32_000
 export const MAX_ID_CHARS = 128
 export const MAX_SECRET_CHARS = 512
+export const MAX_AUDIO_BASE64_CHARS = 7_000_000
+
+const ALLOWED_AUDIO_MIME_TYPES = new Set([
+  'audio/webm',
+  'audio/mp4',
+  'audio/ogg',
+  'audio/wav',
+  'audio/mpeg'
+])
 
 export type DoneReason = 'stop' | 'max_steps' | 'token_limit' | 'cancelled'
 
@@ -687,6 +696,91 @@ export class AgentService {
         : undefined
     )
     this.deps.onWatchdogConfigChanged?.(parsed.value)
+  }
+
+  /**
+   * Transcribes a short user-recorded voice clip via the configured Gemini model so voice typing
+   * works reliably in Electron without relying on Chrome-only Web Speech API keys.
+   */
+  async transcribeAudio(audioBase64: string, mimeType: string): Promise<string> {
+    const cleanBase64 = audioBase64.trim()
+    const baseMime = mimeType.split(';', 1)[0]?.trim().toLowerCase() ?? ''
+    if (!cleanBase64 || cleanBase64.length > MAX_AUDIO_BASE64_CHARS) {
+      throw new ServiceError('invalid_input', 'Audio clip is empty or exceeds the size limit.')
+    }
+    if (!ALLOWED_AUDIO_MIME_TYPES.has(baseMime)) {
+      throw new ServiceError('invalid_input', 'Unsupported audio format for voice transcription.')
+    }
+
+    const remaining = await this.usage.remaining()
+    if (remaining === 0) {
+      throw new ServiceError(
+        'invalid_input',
+        "You've reached today's token limit. Raise it in Settings to use voice transcription."
+      )
+    }
+
+    let model: LanguageModel
+    if (this.deps.model) {
+      model = this.deps.model
+    } else {
+      const apiKey = await this.deps.secrets.get(GEMINI_API_KEY)
+      if (!apiKey) {
+        throw new ServiceError(
+          'invalid_input',
+          'Save a Gemini API key in Settings to use voice typing.'
+        )
+      }
+      const config = await this.modelConfig()
+      let modelId = config.provider === 'gemini' ? config.modelId : undefined
+      if (!modelId) {
+        const listed = await this.listModels('gemini')
+        modelId = listed.status === 'ok' ? listed.models[0]?.id : undefined
+      }
+      if (!modelId) {
+        throw new ServiceError(
+          'invalid_input',
+          'Select a Gemini model in Settings to use voice typing.'
+        )
+      }
+      model = await createModel({ provider: 'gemini', modelId }, this.deps.secrets)
+    }
+
+    try {
+      const result = await generateText({
+        model,
+        messages: [
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'text',
+                text: 'Transcribe the spoken audio verbatim into plain text. Return only the transcript with no commentary, markdown, or surrounding quotes.'
+              },
+              {
+                type: 'file',
+                data: Buffer.from(cleanBase64, 'base64'),
+                mediaType: baseMime
+              }
+            ]
+          }
+        ]
+      })
+      const totalTokens = (result.usage?.inputTokens ?? 0) + (result.usage?.outputTokens ?? 0)
+      if (totalTokens > 0) {
+        await this.usage.add(totalTokens)
+      }
+      return result.text.trim()
+    } catch (error) {
+      if (error instanceof ServiceError) throw error
+      if (error instanceof ModelError) {
+        throw new ServiceError('invalid_input', error.message)
+      }
+      this.deps.logger.warn('audio transcription failed', {
+        error: error instanceof Error ? error.message : String(error)
+      })
+      throw new ServiceError('invalid_input', 'Could not transcribe audio. Try again.')
+    }
   }
 
   /** Saves non-secret Sentry settings (`org`, `project`, `host`) after strict validation. */

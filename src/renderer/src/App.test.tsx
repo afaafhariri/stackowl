@@ -601,10 +601,11 @@ describe('agent logs view and theme toggle', () => {
     document.documentElement.classList.remove('dark')
     render(<App agent={new FakeAgent()} />)
 
-    // Header stays focused on breadcrumbs (no redundant Agent ready or Triage queue controls).
-    const header = screen.getByRole('banner')
-    expect(within(header).queryByText('Agent ready')).toBeNull()
-    expect(within(header).queryByRole('button', { name: 'Triage queue' })).toBeNull()
+    // No top header banner; command palette trigger lives in the sidebar next to the theme toggle.
+    expect(screen.queryByRole('banner')).toBeNull()
+    const sidebar = screen.getByRole('complementary', { name: 'Sidebar' })
+    const paletteBtn = within(sidebar).getByRole('button', { name: 'Open command palette' })
+    expect(paletteBtn.textContent).not.toContain('Search or jump')
 
     // Theme toggle has no text labels.
     expect(screen.queryByText('Dark mode')).toBeNull()

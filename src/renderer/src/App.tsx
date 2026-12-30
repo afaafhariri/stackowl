@@ -5,7 +5,6 @@ import { AgentLogs } from './components/AgentLogs'
 import { AgentPanel, type ExportFeedback } from './components/AgentPanel'
 import { Chat } from './components/Chat'
 import { CommandPalette } from './components/CommandPalette'
-import { ConsoleHeader } from './components/ConsoleHeader'
 import { Incidents } from './components/Incidents'
 import { Rail, type View } from './components/Rail'
 import { ResizeHandle } from './components/ResizeHandle'
@@ -173,8 +172,6 @@ export default function App({
   const configError = info?.configError ?? null
   const s = settings.settings
   const model = s ? modelLabel(s.llmProvider, s.llmModelId) : null
-  const workspaceName =
-    s?.sentryOrg || (s?.llmProvider === 'mock' ? 'acme-shop' : 'local-workspace')
   const canExport =
     configError === null &&
     chat.conversationId !== null &&
@@ -207,6 +204,7 @@ export default function App({
         unreadAlertsCount={watchdog.status.unreadCount}
         theme={theme}
         onToggleTheme={toggleTheme}
+        onOpenCommandPalette={() => setPaletteOpen(true)}
         width={sidebarPane.width}
       />
 
@@ -221,12 +219,6 @@ export default function App({
       />
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <ConsoleHeader
-          view={view}
-          workspaceName={workspaceName}
-          onOpenCommandPalette={() => setPaletteOpen(true)}
-        />
-
         {configError && (
           <div
             role="alert"
@@ -263,8 +255,10 @@ export default function App({
               />
             ) : view === 'chat' ? (
               <Chat
+                agent={agent}
                 chat={chat}
                 disabled={configError !== null}
+                geminiKeySet={Boolean(s?.geminiApiKeySet)}
                 investigations={investigations.items}
                 playbooks={s?.playbooks ?? []}
                 onSelectInvestigation={handleSelectInvestigation}

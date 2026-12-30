@@ -41,6 +41,12 @@ const schemas = {
     })
     .strict(),
   [Channels.listModels]: z.object({ provider: z.enum(['mock', 'gemini']) }).strict(),
+  [Channels.transcribeAudio]: z
+    .object({
+      audioBase64: z.string().min(1).max(7_000_000),
+      mimeType: z.string().min(1).max(100)
+    })
+    .strict(),
   [Channels.setSecret]: z.object({ name: SecretName, value: z.string().max(4096) }).strict(),
   [Channels.deleteSecret]: z.object({ name: SecretName }).strict(),
   [Channels.startRun]: z
@@ -186,6 +192,12 @@ export function createHandlers(
     ),
     [Channels.listModels]: handle(schemas[Channels.listModels], ({ provider }, s) =>
       s.listModels(provider)
+    ),
+    [Channels.transcribeAudio]: handle(
+      schemas[Channels.transcribeAudio],
+      async ({ audioBase64, mimeType }, s) => ({
+        text: await s.transcribeAudio(audioBase64, mimeType)
+      })
     ),
     [Channels.setSecret]: handle(schemas[Channels.setSecret], ({ name, value }, s) =>
       s.setSecret(name, value)

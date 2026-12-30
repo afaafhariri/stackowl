@@ -23,12 +23,30 @@ export function isAppUrl(url: string): boolean {
   }
 }
 
-/** App-wide guards: no new windows, no navigating away, no <webview>, no permission grants. */
+function isAudioOnlyMediaRequest(permission: string, details: unknown): boolean {
+  if (permission === 'audioCapture') return true
+  if (permission !== 'media') return false
+  if (!details || typeof details !== 'object') return false
+  if ('mediaTypes' in details) {
+    const types = (details as { mediaTypes?: unknown }).mediaTypes
+    return Array.isArray(types) && types.length > 0 && types.every((t) => t === 'audio')
+  }
+  if ('mediaType' in details) {
+    return (details as { mediaType?: unknown }).mediaType === 'audio'
+  }
+  return false
+}
+
+/** App-wide guards: no new windows, no navigating away, no <webview>, audio-only mic for app origin. */
 export function applyAppHardening(): void {
-  session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) =>
-    callback(false)
-  )
-  session.defaultSession.setPermissionCheckHandler(() => false)
+  session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
+    const allowed = isAppUrl(wc.getURL()) && isAudioOnlyMediaRequest(permission, details)
+    callback(allowed)
+  })
+  session.defaultSession.setPermissionCheckHandler((wc, permission, _origin, details) => {
+    if (!wc) return false
+    return isAppUrl(wc.getURL()) && isAudioOnlyMediaRequest(permission, details)
+  })
 
   app.on('web-contents-created', (_event, contents) => {
     contents.setWindowOpenHandler(({ url }) => {
